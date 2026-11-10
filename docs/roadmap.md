@@ -9,7 +9,6 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 - First platform: Windows 11 x64 (my machine). First agent: Claude Code.
 - Aim: compatible with every harness, and document everything, including a public per-agent compatibility table.
 - Hooks library: evaluate speakeasy-api/agenthooks (Go, MIT, young) in Phase 0 milestone 4. Not a dependency until reviewed. The Rust crate agent-harness-adapter-core was rejected (4 commits, not an event library).
-- Build brief for Claude Code: see `plans/phase-0-brief.md`. Current build plan (milestones 1 to 3, name `garret`): see `plans/build-plan-milestones-1-3.md`.
 - Smart App Control on my PC blocks unsigned locally built `.exe` files, so for now Garret runs with `go run`. A downloadable `.exe` (Phase 0 milestone 5) needs code signing; cost and provider still to check.
 - Name: Garret. Still open: licence (leaning MIT, public from first commit), where the journal is published.
 

@@ -71,4 +71,3 @@ Then stop `garret serve`, delete the data folder above and delete the repo folde
 - [docs/compatibility.md](docs/compatibility.md): what is supported per agent and operating system
 - [docs/journal/](docs/journal/): dated notes on what was built and what surprised me
 - [docs/roadmap.md](docs/roadmap.md)
-- [docs/plans/](docs/plans/): the build plans the code was written from
