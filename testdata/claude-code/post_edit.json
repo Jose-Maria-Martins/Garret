@@ -1,0 +1,1 @@
+{"session_id":"abc123","transcript_path":"/home/user/.claude/projects/p/abc123.jsonl","cwd":"/home/user/project","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"/home/user/project/main.go","old_string":"a","new_string":"b"},"tool_response":{"success":true},"tool_use_id":"toolu_07","duration_ms":9}

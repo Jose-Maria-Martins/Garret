@@ -1,0 +1,150 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+
+	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
+)
+
+type payload struct {
+	SessionID     string          `json:"session_id"`
+	Cwd           string          `json:"cwd"`
+	HookEventName string          `json:"hook_event_name"`
+	ToolName      string          `json:"tool_name"`
+	ToolInput     json.RawMessage `json:"tool_input"`
+	ToolResponse  json.RawMessage `json:"tool_response"`
+	DurationMS    *float64        `json:"duration_ms"`
+	Prompt        string          `json:"prompt"`
+	Source        string          `json:"source"`
+	Reason        string          `json:"reason"`
+	AgentType     string          `json:"agent_type"`
+}
+
+const promptTargetChars = 200
+
+// Normalize turns one hook payload into one event. Unknown fields are ignored and
+// missing fields leave the matching value empty. TS and Agent are set by the caller.
+func (a *Adapter) Normalize(raw []byte) ([]adapter.Event, error) {
+	var p payload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	ev := adapter.Event{SessionID: p.SessionID, Cwd: p.Cwd, Phase: "none", Kind: "other", ToolName: p.ToolName}
+	if p.DurationMS != nil {
+		d := int64(*p.DurationMS)
+		ev.DurationMS = &d
+	}
+
+	switch p.HookEventName {
+	case "SessionStart":
+		ev.Kind, ev.Target = "session_start", p.Source
+	case "SessionEnd":
+		ev.Kind, ev.Target = "session_end", p.Reason
+	case "UserPromptSubmit":
+		ev.Kind, ev.Target = "prompt", firstChars(p.Prompt, promptTargetChars)
+		n := int64(len(p.Prompt))
+		ev.BytesIn = &n
+	case "SubagentStart":
+		ev.Kind, ev.Phase, ev.Target = "subagent", "before", p.AgentType
+	case "SubagentStop":
+		ev.Kind, ev.Phase, ev.Target = "subagent", "after", p.AgentType
+	case "PreToolUse", "PostToolUse", "PostToolUseFailure":
+		tool(&ev, &p)
+	default:
+		ev.Target = p.ToolName
+		if ev.Target == "" {
+			ev.Target = p.HookEventName
+		}
+	}
+	return []adapter.Event{ev}, nil
+}
+
+func tool(ev *adapter.Event, p *payload) {
+	t := true
+	f := false
+	switch p.HookEventName {
+	case "PreToolUse":
+		ev.Phase = "before"
+	case "PostToolUse":
+		ev.Phase, ev.OK = "after", &t
+	case "PostToolUseFailure":
+		ev.Phase, ev.OK = "failed", &f
+	}
+	if len(p.ToolInput) > 0 {
+		n := int64(len(p.ToolInput))
+		ev.BytesIn = &n
+	}
+	if len(p.ToolResponse) > 0 {
+		n := int64(len(p.ToolResponse))
+		ev.BytesOut = &n
+	}
+
+	in := map[string]json.RawMessage{}
+	_ = json.Unmarshal(p.ToolInput, &in)
+	str := func(k string) string {
+		var s string
+		_ = json.Unmarshal(in[k], &s)
+		return s
+	}
+
+	name := p.ToolName
+	switch {
+	case name == "WebFetch":
+		ev.Kind = "web_fetch"
+		raw := str("url")
+		ev.Target = raw
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			ev.Target = u.Host + u.Path
+			ev.Domain = strings.ToLower(u.Hostname())
+		}
+	case name == "WebSearch":
+		ev.Kind, ev.Target = "web_search", str("query")
+	case name == "Read":
+		ev.Kind, ev.Target = "file_read", str("file_path")
+	case name == "Glob" || name == "Grep":
+		ev.Kind, ev.Target = "file_read", str("pattern")
+		if path := str("path"); path != "" {
+			ev.Target += " in " + path
+		}
+	case name == "Write" || name == "Edit":
+		ev.Kind, ev.Target = "file_write", str("file_path")
+	case name == "NotebookEdit":
+		ev.Kind, ev.Target = "file_write", str("notebook_path")
+	case name == "Bash" || name == "PowerShell":
+		ev.Kind, ev.Target = "shell", str("command")
+	case name == "Agent":
+		ev.Kind = "subagent"
+		st, d := str("subagent_type"), str("description")
+		switch {
+		case st != "" && d != "":
+			ev.Target = st + ": " + d
+		case st != "":
+			ev.Target = st
+		default:
+			ev.Target = d
+		}
+	case strings.HasPrefix(name, "mcp__"):
+		ev.Kind = "mcp_call"
+		rest := strings.TrimPrefix(name, "mcp__")
+		if server, tl, ok := strings.Cut(rest, "__"); ok {
+			ev.Target = server + "/" + tl
+		} else {
+			ev.Target = rest
+		}
+	default:
+		ev.Kind, ev.Target = "other", name
+	}
+}
+
+func firstChars(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}

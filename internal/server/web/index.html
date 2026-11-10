@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garret</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Garret</h1>
+  <label>Day <input type="date" id="date"></label>
+  <button type="button" id="today">Today</button>
+  <span id="msg" role="status"></span>
+</header>
+<main>
+  <section id="counts" aria-label="Counts"></section>
+  <section>
+    <h2>Timeline</h2>
+    <div id="timeline"></div>
+  </section>
+  <div class="lists">
+    <section><h2>Sites</h2><ul id="domains"></ul></section>
+    <section><h2>Files written</h2><ul id="files"></ul></section>
+    <section><h2>MCP servers and tools</h2><ul id="mcp"></ul></section>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

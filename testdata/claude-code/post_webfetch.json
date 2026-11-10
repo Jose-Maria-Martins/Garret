@@ -1,0 +1,1 @@
+{"session_id":"abc123","transcript_path":"/home/user/.claude/projects/p/abc123.jsonl","cwd":"/home/user/project","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"WebFetch","tool_input":{"url":"https://docs.example.com/guide/start?x=1","prompt":"summarise"},"tool_response":{"bytes":1024,"code":200,"result":"ok"},"tool_use_id":"toolu_01","duration_ms":312}

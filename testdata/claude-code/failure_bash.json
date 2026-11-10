@@ -1,0 +1,1 @@
+{"session_id":"abc123","transcript_path":"/home/user/.claude/projects/p/abc123.jsonl","cwd":"/home/user/project","permission_mode":"default","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"npm run build"},"tool_use_id":"toolu_11","error":"Command exited with non-zero status code 1","is_interrupt":false,"duration_ms":2000}
