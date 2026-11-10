@@ -1,0 +1,6 @@
+garret.exe
+garret
+*.db
+*.db-wal
+*.db-shm
+*.garret-backup-*
