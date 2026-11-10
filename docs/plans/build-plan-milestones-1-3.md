@@ -1,6 +1,6 @@
 # Garret: build plan for milestones 1 to 3
 
-This is the brief for the implementer. It replaces the earlier copy of `phase-0-plan.md` that lived in this file. `phase-0-plan.md` stays as the original Phase 0 brief and `roadmap.md` as the long view. Where this file and `phase-0-plan.md` disagree, this file wins, because it was checked against the Claude Code hooks reference on 10 Nov 2026.
+This is the brief for the implementer. `phase-0-brief.md` in this folder is the original Phase 0 brief and `../roadmap.md` the long view. Where this file and `phase-0-brief.md` disagree, this file wins, because it was checked against the Claude Code hooks reference on 10 Nov 2026.
 
 ## Goal
 
@@ -187,4 +187,4 @@ Work in order. After each milestone run `go build ./...`, `gofmt -l .` (must pri
 
 ## Not in this run
 
-Codex and OpenCode (milestone 4), start at login and a release binary (milestone 5), detection, rules, OS sensors, and comparing the agents' activity with my own activity on the PC (see `roadmap.md`).
+Codex and OpenCode (milestone 4), start at login and a release binary (milestone 5), detection, rules, OS sensors, and comparing the agents' activity with my own activity on the PC (see `../roadmap.md`).
