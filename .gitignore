@@ -1,5 +1,5 @@
-garret.exe
-garret
+/garret.exe
+/garret
 *.db
 *.db-wal
 *.db-shm
