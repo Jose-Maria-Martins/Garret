@@ -1,4 +1,4 @@
-# Agent firewall: roadmap (updated 10 Nov 2026)
+# Agent firewall: roadmap (updated 13 Nov 2026)
 
 Goal: local-first endpoint security for AI agents. Start by recording what my own agents do (curiosity first), then flag exposure, then enforce, then go below the agent (process and network). Second stage of my security article.
 
@@ -29,6 +29,12 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 - Needs its own sensors (browser history, shell history, file watcher), separate from agent hooks. Same recorder, a new `actor` value (`me` or the agent).
 - Open: which sources, and how to keep my own data as private as the agents' data.
 
+## Phase 1c: Recap (added 13 Nov 2026)
+- A recap of a week, a month or a year of my agents' work, in the spirit of the year-end summaries music apps send: sessions, hours, most visited sites, most edited files, most used commands and MCP tools, busiest day, longest session.
+- Built from the `events` table that already exists, so it needs no new sensor. `garret recap --week` in the terminal first, then a page.
+- A card I can share as an image. Everything on it passes a redaction step first (no file paths, prompts or private domains unless I pick them), because this one is meant to leave the computer by my own hand.
+- This is the piece I use to show Garret to other people. With Phase 1b it can also set my numbers beside the agents'.
+
 ## Phase 2: Exposure
 - Background detection of secrets, personal data and prompt-injection text in tool inputs and outputs. Flag only, with the reason it is risky.
 - Track false-positive rate on my own data.
@@ -40,6 +46,11 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 ## Phase 4: More harnesses
 - Adapters for Cursor, Gemini CLI, Copilot CLI, Windsurf and others. Event coverage differs per harness.
 - Claude desktop agent mode (Cowork): no reliable hooks; activity export is OpenTelemetry, set by an organisation admin on Team and Enterprise plans. Possible `otel` adapter.
+
+## Phase 4b: Cloud sessions (idea, added 13 Nov 2026)
+- Today Garret sees nothing from Claude Code sessions that run in a cloud container: the hooks live in `~/.claude/settings.json` on my PC and post to `127.0.0.1` on my PC.
+- Way to cover them and stay local: the repo's own `.claude/settings.json` carries a hook that appends each event to a JSONL file in the session, and `garret import <file>` on my PC loads that file into the local database, marked `origin=cloud`. Nothing is opened to the internet.
+- Same limit as on the PC: only what the tools report. A `curl` inside Bash is recorded as a command.
 
 ## Phase 5: Below the agent
 - Process tree and network per agent session (Windows system components, macOS Endpoint Security / Network Extension, Linux eBPF). Catches curl, package install scripts, child processes, and agents without hooks.
