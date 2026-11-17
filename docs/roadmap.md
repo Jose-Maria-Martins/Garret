@@ -1,4 +1,4 @@
-# Agent firewall: roadmap (updated 13 Nov 2026)
+# Agent firewall: roadmap (updated 17 Nov 2026)
 
 Goal: local-first endpoint security for AI agents. Start by recording what my own agents do (curiosity first), then flag exposure, then enforce, then go below the agent (process and network). Second stage of my security article.
 
@@ -11,6 +11,14 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 - Hooks library: evaluate speakeasy-api/agenthooks (Go, MIT, young) in Phase 0 milestone 4. Not a dependency until reviewed. The Rust crate agent-harness-adapter-core was rejected (4 commits, not an event library).
 - Smart App Control on my PC blocks unsigned locally built `.exe` files, so for now Garret runs with `go run`. A downloadable `.exe` (Phase 0 milestone 5) needs code signing; cost and provider still to check.
 - Name: Garret. Still open: licence (leaning MIT, public from first commit), where the journal is published.
+
+## Capturing all of Claude (researched 17 Nov 2026)
+- Claude Code, CLI and the Desktop Code tab: hooks in `~/.claude/settings.json`. Built.
+- Cowork: plugin hooks run in Cowork on the device. Next: a Garret plugin for Claude Desktop.
+- Chat in Desktop: the docs disagree on whether plugin hooks run there. Test with the plugin.
+- Token use and cost: Claude Code exports OpenTelemetry to an endpoint I choose. Garret gets an OTLP receiver.
+- Cowork OpenTelemetry needs a Team or Enterprise admin, so it is a fallback only.
+- claude.ai on the web and mobile have no local hook. Not covered.
 
 ## Phase 0: Record (Claude Code first, then Codex CLI and OpenCode)
 - HTTP hook to a local Go recorder on 127.0.0.1, SQLite storage. Replies `{}` immediately and queues the event. If it is down, Claude Code carries on.
@@ -30,7 +38,7 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 - Open: which sources, and how to keep my own data as private as the agents' data.
 
 ## Phase 1c: Recap (added 13 Nov 2026)
-- A recap of a week, a month or a year of my agents' work, in the spirit of the year-end summaries music apps send: sessions, hours, most visited sites, most edited files, most used commands and MCP tools, busiest day, longest session.
+- A weekly recap first (the cadence people come back for), then month and year. A recap of a week, a month or a year of my agents' work, in the spirit of the year-end summaries music apps send: sessions, hours, most visited sites, most edited files, most used commands and MCP tools, busiest day, longest session.
 - Built from the `events` table that already exists, so it needs no new sensor. `garret recap --week` in the terminal first, then a page.
 - A card I can share as an image. Everything on it passes a redaction step first (no file paths, prompts or private domains unless I pick them), because this one is meant to leave the computer by my own hand.
 - This is the piece I use to show Garret to other people. With Phase 1b it can also set my numbers beside the agents'.
