@@ -11,7 +11,7 @@ import (
 // Counts are the headline numbers. Tool calls are counted once, not once per phase.
 type Counts struct {
 	Sessions     int `json:"sessions"`
-	Sites        int `json:"sites"`         // distinct domains fetched
+	Sites        int `json:"sites"`         // distinct domains fetched or named in shell commands
 	FilesWritten int `json:"files_written"` // distinct files written
 	Commands     int `json:"commands"`      // shell calls
 	MCPCalls     int `json:"mcp_calls"`
@@ -86,6 +86,9 @@ func build(date string, rows []store.Row) DaySummary {
 			}
 		case "shell":
 			sum.Counts.Commands++
+			if r.Domain != "" {
+				domains[r.Domain]++
+			}
 			if r.Target != "" {
 				cmds[r.Target]++
 			}

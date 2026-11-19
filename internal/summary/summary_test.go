@@ -130,3 +130,27 @@ func equal(a, b []summary.Named) bool {
 	}
 	return true
 }
+
+func TestShellDomainCountsAsSite(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ts := time.Date(2026, 11, 10, 10, 0, 0, 0, time.Local)
+	ev := adapter.Event{TS: ts, Agent: "claude-code", SessionID: "A", Phase: "after", Kind: "shell", ToolName: "Bash", Target: "curl https://fredrika.dev/x", Domain: "fredrika.dev"}
+	id, err := st.InsertRaw("claude-code", ts, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertEvents(id, []adapter.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := summary.Day(st, ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Counts.Sites != 1 || !equal(s.Domains, []summary.Named{{Name: "fredrika.dev", Count: 1}}) {
+		t.Errorf("sites = %d, domains = %+v", s.Counts.Sites, s.Domains)
+	}
+}

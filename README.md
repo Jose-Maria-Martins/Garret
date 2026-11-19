@@ -50,7 +50,7 @@ I run it with `go run` because Smart App Control on my Windows blocks unsigned `
 
 ## What it cannot see
 
-Garret sees what the agent's own tools report. If the agent runs a script and that script downloads a file or writes somewhere else, Garret records the command and nothing the script did after that. It also does not see the traffic between the agent and the model provider, on purpose.
+Garret sees what the agent's own tools report. When a command has a web address in it, as in `curl https://example.com/file`, Garret records that site too. What the command does without writing it down stays hidden: a script that downloads a file or writes somewhere else, an address kept in a variable, the registry `npm install` talks to. For those, Garret has the command and nothing after it. It also does not see the traffic between the agent and the model provider, on purpose.
 
 ## Your data
 

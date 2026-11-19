@@ -3,6 +3,7 @@ package claudecode
 import (
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
@@ -114,6 +115,7 @@ func tool(ev *adapter.Event, p *payload) {
 		ev.Kind, ev.Target = "file_write", str("notebook_path")
 	case name == "Bash" || name == "PowerShell":
 		ev.Kind, ev.Target = "shell", str("command")
+		ev.Domain = hostInCommand(ev.Target)
 	case name == "Agent":
 		ev.Kind = "subagent"
 		st, d := str("subagent_type"), str("description")
@@ -136,6 +138,25 @@ func tool(ev *adapter.Event, p *payload) {
 	default:
 		ev.Kind, ev.Target = "other", name
 	}
+}
+
+// address matches a web URL (any case, anywhere in the text, even after a prefix
+// such as git+) or an scp-style git address (git@host:).
+var address = regexp.MustCompile(`(?i)\b(?:(?:https?|ftp|wss?)://[^\s"'<>]+|git@[a-z0-9.-]+:)`)
+
+// hostInCommand returns the lowercased host of the first address written in a
+// shell command, or "" if there is none.
+func hostInCommand(cmd string) string {
+	for _, m := range address.FindAllString(cmd, -1) {
+		if strings.HasPrefix(strings.ToLower(m), "git@") {
+			return strings.ToLower(strings.TrimSuffix(m[len("git@"):], ":"))
+		}
+		u, err := url.Parse(strings.TrimRight(m, `'";,)`))
+		if err == nil && u.Hostname() != "" {
+			return strings.ToLower(u.Hostname())
+		}
+	}
+	return ""
 }
 
 func firstChars(s string, n int) string {

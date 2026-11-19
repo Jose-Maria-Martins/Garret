@@ -27,6 +27,7 @@ var expected = map[string]want{
 	"post_edit":          {kind: "file_write", phase: "after", target: "/home/user/project/main.go", ok: "true", tool: "Edit"},
 	"pre_notebookedit":   {kind: "file_write", phase: "before", target: "/home/user/project/n.ipynb", tool: "NotebookEdit"},
 	"pre_bash":           {kind: "shell", phase: "before", target: "npm test", tool: "Bash"},
+	"pre_bash_curl":      {kind: "shell", phase: "before", target: `curl -sL "https://Docs.Example.com/guide/start" -o guide.html`, domain: "docs.example.com", tool: "Bash"},
 	"post_bash":          {kind: "shell", phase: "after", target: "npm test", ok: "true", tool: "Bash"},
 	"pre_powershell":     {kind: "shell", phase: "before", target: "Get-ChildItem", tool: "PowerShell"},
 	"failure_bash":       {kind: "shell", phase: "failed", target: "npm run build", ok: "false", tool: "Bash"},
@@ -115,5 +116,28 @@ func TestPromptTargetCapped(t *testing.T) {
 func TestInvalidJSONIsAnError(t *testing.T) {
 	if _, err := (&Adapter{}).Normalize([]byte("not json")); err == nil {
 		t.Error("expected an error")
+	}
+}
+
+func TestHostInCommand(t *testing.T) {
+	for _, c := range []struct{ cmd, want string }{
+		{`curl https://fredrika.dev/x`, "fredrika.dev"},
+		{`wget http://example.org:8080/a`, "example.org"},
+		{`Invoke-WebRequest -Uri 'https://api.github.com/repos'`, "api.github.com"},
+		{`git clone https://github.com/a/b.git`, "github.com"},
+		{`git clone git@github.com:a/b.git`, "github.com"},
+		{`pip install git+https://gitlab.com/x/y`, "gitlab.com"},
+		{`curl https://a.example.com/x; echo done`, "a.example.com"},
+		{`echo $(curl https://a.example.com/x)`, "a.example.com"},
+		{`curl HTTPS://X.COM/p`, "x.com"},
+		{`curl https://user:pw@Host.io:9/p`, "host.io"},
+		{`curl https://one.com/a https://two.com/b`, "one.com"},
+		{`npm test`, ""},
+		{`echo https://`, ""},
+		{`curl http://localhost:3000/health`, "localhost"},
+	} {
+		if got := hostInCommand(c.cmd); got != c.want {
+			t.Errorf("hostInCommand(%q) = %q, want %q", c.cmd, got, c.want)
+		}
 	}
 }

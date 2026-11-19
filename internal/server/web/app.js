@@ -25,7 +25,7 @@ function renderCounts(c) {
   box.replaceChildren();
   const items = [
     ["Sessions", c.sessions, ""],
-    ["Sites", c.sites, "distinct domains fetched"],
+    ["Sites", c.sites, "distinct domains fetched or named in commands"],
     ["Files written", c.files_written, "distinct files"],
     ["Commands", c.commands, "shell calls"],
     ["MCP calls", c.mcp_calls, ""],
