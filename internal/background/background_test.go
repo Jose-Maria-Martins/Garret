@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenLogTruncatesOnlyWhenLarge(t *testing.T) {
@@ -117,5 +118,78 @@ func TestStop(t *testing.T) {
 		if _, err := Stop(d, "garret.exe", (&fakeProc{}).proc()); err == nil {
 			t.Error("want an error for an unreadable PID file")
 		}
+	})
+}
+
+func TestStopGraceful(t *testing.T) {
+	put := func(d string) { os.WriteFile(filepath.Join(d, PIDFile), []byte("4242"), 0o600) }
+	const garret = `C:\x\garret.exe`
+
+	t.Run("quits by itself, no kill", func(t *testing.T) {
+		d := t.TempDir()
+		put(d)
+		quit := false
+		p := Proc{
+			Image: func(int) (string, error) {
+				if quit {
+					return "", errors.New("gone")
+				}
+				return garret, nil
+			},
+			Kill:    func(int) error { t.Error("killed a recorder that was quitting"); return nil },
+			Quit:    func() bool { quit = true; return true },
+			Timeout: time.Second,
+		}
+		msg, err := Stop(d, "garret.exe", p)
+		if err != nil || !strings.Contains(msg, "cleanly") {
+			t.Errorf("%q %v", msg, err)
+		}
+		if _, err := os.Stat(filepath.Join(d, PIDFile)); err == nil {
+			t.Error("PID file left")
+		}
+	})
+	t.Run("PID file going away counts too", func(t *testing.T) {
+		d := t.TempDir()
+		put(d)
+		p := Proc{
+			Image:   func(int) (string, error) { return garret, nil },
+			Kill:    func(int) error { t.Error("killed"); return nil },
+			Quit:    func() bool { os.Remove(filepath.Join(d, PIDFile)); return true },
+			Timeout: time.Second,
+		}
+		if msg, err := Stop(d, "garret.exe", p); err != nil || !strings.Contains(msg, "cleanly") {
+			t.Errorf("%q %v", msg, err)
+		}
+	})
+	t.Run("no tray window: kill", func(t *testing.T) {
+		d := t.TempDir()
+		put(d)
+		f := &fakeProc{image: garret}
+		p := f.proc()
+		p.Quit, p.Timeout = func() bool { return false }, time.Second
+		msg, err := Stop(d, "garret.exe", p)
+		if err != nil || len(f.killed) != 1 || !strings.Contains(msg, "stopped the recorder (process") {
+			t.Errorf("%q %v killed=%v", msg, err, f.killed)
+		}
+	})
+	t.Run("does not exit in time: kill", func(t *testing.T) {
+		d := t.TempDir()
+		put(d)
+		f := &fakeProc{image: garret}
+		p := f.proc()
+		p.Quit, p.Timeout = func() bool { return true }, 120*time.Millisecond
+		start := time.Now()
+		_, err := Stop(d, "garret.exe", p)
+		if err != nil || len(f.killed) != 1 || time.Since(start) < 100*time.Millisecond {
+			t.Errorf("err=%v killed=%v after %v", err, f.killed, time.Since(start))
+		}
+	})
+	t.Run("another program is never asked to quit", func(t *testing.T) {
+		d := t.TempDir()
+		put(d)
+		f := &fakeProc{image: `C:\Windows\notepad.exe`}
+		p := f.proc()
+		p.Quit = func() bool { t.Error("asked the tray to quit for a foreign PID"); return true }
+		Stop(d, "garret.exe", p)
 	})
 }

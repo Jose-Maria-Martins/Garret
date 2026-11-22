@@ -21,7 +21,7 @@ import (
 const usage = `usage: garret <command>
 
   serve [--background]           run the recorder on 127.0.0.1:47600 (--background: Windows only, no window)
-  stop                           stop a running recorder (Windows only)
+  stop                           stop a running recorder, cleanly if it can (Windows only)
   autostart on|off|status        start the recorder with Windows (Windows only)
   install <agent> [--settings F] add the agent's hooks (agents: claude-code)
   uninstall <agent> [--settings F]
@@ -94,6 +94,7 @@ func parseMixed(fs *flag.FlagSet, args []string) (string, error) {
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	bg := fs.Bool("background", false, "start the recorder detached, with no window, and return (Windows only)")
+	withTray := fs.Bool("tray", false, "show a tray icon (Windows; used by serve --background)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -111,8 +112,21 @@ func cmdServe(args []string) error {
 	defer st.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
 	srv := server.New(st, app.Port)
 	srv.DataDir = dir
+	if *withTray {
+		// Only once the port is ours, so a second recorder that loses the race never
+		// flashes an icon.
+		var stopTray func()
+		srv.OnListening = func() { stopTray = startTray(st, srv, quit) }
+		defer func() {
+			if stopTray != nil {
+				stopTray()
+			}
+		}()
+	}
 	return srv.Run(ctx)
 }
 

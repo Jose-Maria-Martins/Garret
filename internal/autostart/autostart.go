@@ -126,7 +126,9 @@ type execSys struct{ run runFunc }
 // NewSys returns the Sys that uses reg.exe and the file system.
 func NewSys() Sys {
 	return &execSys{run: func(name string, args ...string) ([]byte, error) {
-		return exec.Command(name, args...).CombinedOutput()
+		cmd := exec.Command(name, args...)
+		hideWindow(cmd)
+		return cmd.CombinedOutput()
 	}}
 }
 

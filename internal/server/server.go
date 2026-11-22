@@ -59,6 +59,9 @@ type Server struct {
 	// never watches it.
 	DataDir string
 
+	// OnListening, if set, is called by Run once the port is taken, before it serves.
+	OnListening func()
+
 	// Set by Run (tests set them directly). Both are used only by the writer goroutine.
 	watcher *watch.Watcher // nil: no file watching
 	home    string         // the home folder for the session inventory; "": no inventory
@@ -250,6 +253,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.startServices()
 	s.StartWriter()
+	if s.OnListening != nil {
+		s.OnListening()
+	}
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

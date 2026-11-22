@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -56,11 +57,18 @@ func ReadPID(dir string) (int, error) {
 type Proc struct {
 	Image func(pid int) (string, error) // full path of the process's program; an error if it is not running
 	Kill  func(pid int) error
+	// Quit asks the recorder to stop by itself, the way its tray menu does, and says
+	// whether there was anyone to ask. Nil: no graceful stop, kill at once.
+	Quit func() bool
+	// Timeout is how long Stop waits for the process to go after Quit.
+	Timeout time.Duration
 }
 
 // Stop ends the recorder named in <dir>/garret.pid, but only if that process is
 // running a program called wantExe (compared by file name, ignoring case), so a
-// recycled PID never gets another program killed. It returns what it did.
+// recycled PID never gets another program killed. It first asks the recorder to quit
+// (so it drains its queue) and waits up to p.Timeout; only if that is not possible or
+// the process stays does it kill it. It returns what it did.
 func Stop(dir, wantExe string, p Proc) (string, error) {
 	pid, err := ReadPID(dir)
 	if err != nil {
@@ -78,6 +86,21 @@ func Stop(dir, wantExe string, p Proc) (string, error) {
 	if !strings.EqualFold(filepath.Base(image), filepath.Base(wantExe)) {
 		os.Remove(pidPath)
 		return fmt.Sprintf("process %d is %s, not %s; left it alone and removed the stale PID file", pid, filepath.Base(image), filepath.Base(wantExe)), nil
+	}
+	if p.Quit != nil && p.Quit() {
+		deadline := time.Now().Add(p.Timeout)
+		for {
+			_, imgErr := p.Image(pid)
+			_, statErr := os.Stat(pidPath)
+			if imgErr != nil || statErr != nil {
+				os.Remove(pidPath)
+				return fmt.Sprintf("stopped the recorder cleanly (process %d)", pid), nil
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 	if err := p.Kill(pid); err != nil {
 		return "", fmt.Errorf("stop process %d: %w", pid, err)

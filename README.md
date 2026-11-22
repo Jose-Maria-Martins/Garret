@@ -38,6 +38,8 @@ garret.exe autostart on
 
 `autostart on` copies `garret.exe` to `%LOCALAPPDATA%\Programs\garret\`, adds one value named `Garret` to your user's Run key so it starts with Windows without a window, and starts it now. If you would rather start it by hand, skip that line and run `garret.exe serve`.
 
+The background recorder shows a tray icon with Open Garret, Start with Windows and Quit Garret. Windows puts new tray icons in the ^ overflow, so drag it onto the taskbar once to keep it in view.
+
 Then use Claude Code as usual and open http://127.0.0.1:47600/. The dot in the page header is green while the recorder is running.
 
 There is no signed release yet. Windows Smart App Control blocks unsigned `.exe` files built on your own machine; if it is on, `go run ./cmd/garret <command>` works for everything except autostart.
@@ -48,7 +50,7 @@ There is no signed release yet. Windows Smart App Control blocks unsigned `.exe`
 | --- | --- |
 | `garret serve` | Runs the recorder and the local page |
 | `garret serve --background` | Starts the recorder without a window and returns (Windows) |
-| `garret stop` | Stops a recorder started in the background |
+| `garret stop` | Stops a recorder started in the background cleanly, so queued events are saved; it only kills the process as a fallback |
 | `garret autostart on`, `off`, `status` | Starts Garret with Windows, stops doing that, or says which it is |
 | `garret install claude-code` | Adds the hooks to Claude Code's settings |
 | `garret uninstall claude-code` | Removes only the hooks Garret added |

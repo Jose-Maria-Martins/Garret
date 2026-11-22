@@ -6,7 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 	"unsafe"
+
+	"github.com/Jose-Maria-Martins/Garret/internal/tray"
 )
 
 const (
@@ -15,10 +18,10 @@ const (
 	processQueryLimited   = 0x1000
 )
 
-// Start runs `exe serve` with no window and no console, detached from this process,
+// Start runs `exe serve --tray` with no window and no console, detached from this process,
 // with output going to log, and returns at once.
 func Start(exe string, log *os.File) error {
-	cmd := exec.Command(exe, "serve")
+	cmd := exec.Command(exe, "serve", "--tray")
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: detachedProcess | createNewProcessGroup}
 	if err := cmd.Start(); err != nil {
@@ -44,5 +47,7 @@ func imageName(pid int) (string, error) {
 	return syscall.UTF16ToString(buf[:n]), nil
 }
 
-// SystemProc looks at and ends real processes.
-func SystemProc() Proc { return Proc{Image: imageName, Kill: killPID} }
+// SystemProc looks at and ends real processes. It asks the tray window to quit first.
+func SystemProc() Proc {
+	return Proc{Image: imageName, Kill: killPID, Quit: tray.PostQuit, Timeout: 8 * time.Second}
+}

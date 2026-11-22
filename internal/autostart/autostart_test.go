@@ -109,6 +109,29 @@ func TestOnDoesNotStartSecondRecorderOrCopyOverItself(t *testing.T) {
 	}
 }
 
+// The tray calls On from the installed copy while it is the recorder. Whatever the
+// spelling of the path, it must only set the Run value.
+func TestOnFromInstalledCopyOnlySetsRunValue(t *testing.T) {
+	local := filepath.Join(string(filepath.Separator), "L")
+	installed := InstallPath(local)
+	for name, exe := range map[string]string{
+		"exact":      installed,
+		"other case": strings.ToUpper(installed),
+		"unclean":    filepath.Join(filepath.Dir(installed), ".", "garret.exe"),
+	} {
+		f := &fakeSys{}
+		o, _ := opts(f, exe, true)
+		o.LocalAppData = local
+		if err := On(o); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := "set " + CommandLine(installed)
+		if len(f.calls) != 1 || f.calls[0] != want {
+			t.Errorf("%s: calls = %v, want only %q", name, f.calls, want)
+		}
+	}
+}
+
 func TestOffAndStatus(t *testing.T) {
 	f := &fakeSys{}
 	o, out := opts(f, filepath.Join(string(filepath.Separator), "src", "garret.exe"), true)
