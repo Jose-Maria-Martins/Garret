@@ -2,7 +2,11 @@
 package summary
 
 import (
+	"encoding/json"
+	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
@@ -13,6 +17,7 @@ type Counts struct {
 	Sessions     int `json:"sessions"`
 	Sites        int `json:"sites"`         // distinct domains fetched or named in shell commands
 	FilesWritten int `json:"files_written"` // distinct files written
+	FilesChanged int `json:"files_changed"` // distinct files changed by commands, not by an agent write
 	Commands     int `json:"commands"`      // shell calls
 	MCPCalls     int `json:"mcp_calls"`
 }
@@ -31,6 +36,8 @@ type Session struct {
 	Start  string      `json:"start"`
 	End    string      `json:"end"`
 	Events []store.Row `json:"events"`
+	// Inventory is what the agent had installed at session start (the stored payload).
+	Inventory json.RawMessage `json:"inventory,omitempty"`
 }
 
 // DaySummary is everything shown for one day.
@@ -40,6 +47,7 @@ type DaySummary struct {
 	Sessions     []Session `json:"sessions"` // newest first
 	Domains      []Named   `json:"domains"`
 	FilesWritten []Named   `json:"files_written"`
+	FilesChanged []Named   `json:"files_changed"` // changed on disk with no matching agent write
 	Commands     []Named   `json:"commands"`
 	MCP          []Named   `json:"mcp"`
 }
@@ -52,11 +60,22 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 	if err != nil {
 		return DaySummary{}, err
 	}
-	return build(from.Format("2006-01-02"), rows), nil
+	sum := build(from.Format("2006-01-02"), rows)
+	for i := range sum.Sessions {
+		inv, err := st.InventoryFor(sum.Sessions[i].ID)
+		if err != nil {
+			return DaySummary{}, err
+		}
+		if inv != "" {
+			sum.Sessions[i].Inventory = json.RawMessage(inv)
+		}
+	}
+	return sum, nil
 }
 
 func build(date string, rows []store.Row) DaySummary {
-	sum := DaySummary{Date: date, Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, Commands: []Named{}, MCP: []Named{}}
+	sum := DaySummary{Date: date, Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}}
+	rows, changed := dropMatchedChanges(rows)
 	rows = hideMatchedBefore(rows)
 
 	domains, files, cmds, mcp := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
@@ -100,7 +119,8 @@ func build(date string, rows []store.Row) DaySummary {
 	sum.Counts.Sessions = len(order)
 	sum.Counts.Sites = len(domains)
 	sum.Counts.FilesWritten = len(files)
-	sum.Domains, sum.FilesWritten, sum.Commands, sum.MCP = ranked(domains), ranked(files), ranked(cmds), ranked(mcp)
+	sum.Counts.FilesChanged = len(changed)
+	sum.Domains, sum.FilesWritten, sum.FilesChanged, sum.Commands, sum.MCP = ranked(domains), ranked(files), ranked(changed), ranked(cmds), ranked(mcp)
 
 	for _, id := range order {
 		s := bySession[id]
@@ -153,4 +173,60 @@ func ranked(m map[string]int) []Named {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// matchWindow is how close in time an agent write and a disk change to the same
+// path must be for the change to count as the agent's own write.
+const matchWindow = 5 * time.Second
+
+// caseInsensitive is true where file names compare without regard to case.
+var caseInsensitive = runtime.GOOS == "windows"
+
+func pathKey(p string) string {
+	p = filepath.Clean(p)
+	if caseInsensitive {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// dropMatchedChanges removes file_change rows that match a claude-code file_write of
+// the same path within matchWindow (they are the agent's own writes, already shown)
+// and counts the rest per target (a rename counts as "old -> new"). A rename is
+// matched by its new path.
+func dropMatchedChanges(rows []store.Row) ([]store.Row, map[string]int) {
+	writes := map[string][]time.Time{}
+	for _, r := range rows {
+		if r.Kind == "file_write" && r.Agent == "claude-code" {
+			if t, err := time.Parse(store.TimeFormat, r.TS); err == nil {
+				k := pathKey(r.Target)
+				writes[k] = append(writes[k], t)
+			}
+		}
+	}
+	changed := map[string]int{}
+	out := make([]store.Row, 0, len(rows))
+	for _, r := range rows {
+		if r.Kind != "file_change" {
+			out = append(out, r)
+			continue
+		}
+		path := r.Target
+		if i := strings.LastIndex(path, " -> "); i >= 0 {
+			path = path[i+len(" -> "):]
+		}
+		t, _ := time.Parse(store.TimeFormat, r.TS)
+		matched := false
+		for _, w := range writes[pathKey(path)] {
+			if d := t.Sub(w); d <= matchWindow && d >= -matchWindow {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			changed[r.Target]++
+			out = append(out, r)
+		}
+	}
+	return out, changed
 }

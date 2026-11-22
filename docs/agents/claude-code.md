@@ -53,3 +53,29 @@ Normalisation: `WebFetch` is `web_fetch` (target host and path, domain host); `W
 ## Fixtures
 
 `testdata/claude-code/` holds hand-built payloads based on the reference. They are to be replaced by real captures once the hooks are installed.
+
+## Inventory at session start
+
+On `SessionStart`, Garret records what the agent has installed, as a raw row from the source `inventory` (see `docs/architecture.md`). It reads these files and nothing else, and skips any that is missing or unreadable:
+
+| File | What is read |
+| --- | --- |
+| `~/.claude.json` | top-level `mcpServers`, and `projects[<cwd>].mcpServers` for the session's folder: for each server the name, the type (`stdio`, `http` or `sse`; a server with no type counts as `stdio`, or `http` if it has a `url`), the base name of the command for `stdio` (for example `npx`), and the host of the URL for `http` and `sse` |
+| `<cwd>/.mcp.json` | `mcpServers`, read the same way |
+| `~/.claude/settings.json`, `<cwd>/.claude/settings.json` | the keys of `enabledPlugins` whose value is true, and the names of the events under `hooks` |
+| `~/.claude/skills/`, `<cwd>/.claude/skills/` | the names of folders that contain a `SKILL.md` |
+
+Scope is `user` for the home files and `project` for the folder files and for `projects[<cwd>]`.
+
+### What is never read or stored
+
+- `~/.claude/.credentials.json` is never opened.
+- From `~/.claude.json`: not `oauthAccount`, the account or e-mail fields, `userID`, history, or anything else outside the fields above. From any MCP entry: not `env`, `headers`, `args`, tokens, or the rest of the command or URL (only the base name of the command and the host of the URL).
+- From `settings.json`: not `env`, `apiKeyHelper`, or the commands inside hooks (only the event names).
+- The files are decoded into structs that have only the fields above, so other fields are skipped by the JSON decoder and never held. A test with a fake home that has secret-looking values in `oauthAccount`, `env`, `args`, `headers` and a URL query checks that none reaches the stored payload.
+
+If the inventory equals the latest full one for the same folder (ignoring the session id), a small row pointing at it (`same_as`) is stored instead.
+
+## What the file watcher adds
+
+Hooks do not see files changed by a command or script the agent runs. While a Claude Code session is active in a folder, the file watcher records changes there (Windows only for now, see `docs/compatibility.md`). They appear as "Files changed by commands" when no Claude Code `Write`, `Edit` or `NotebookEdit` of the same path happened within 5 seconds. It does not say which command made the change, and it cannot tell a change made by the agent's command from one made by you or another program in the same folder while a session is active.

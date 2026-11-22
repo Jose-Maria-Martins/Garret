@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
+CREATE INDEX IF NOT EXISTS events_raw_agent ON events_raw(agent, id);
 `
 
 // Store is the database handle.
@@ -278,4 +280,42 @@ func (s *Store) Rebuild() (rawRows, events int, err error) {
 		return s.InsertEvents(r.ID, evs)
 	})
 	return rawRows, events, err
+}
+
+// LatestInventory returns the newest full inventory row (not a same_as link) for a
+// working folder, or id 0 if there is none.
+func (s *Store) LatestInventory(cwd string) (id int64, payload string, err error) {
+	err = s.db.QueryRow(`SELECT id, payload FROM events_raw
+WHERE agent='inventory' AND json_extract(payload,'$.cwd')=? AND json_extract(payload,'$.same_as') IS NULL
+ORDER BY id DESC LIMIT 1`, cwd).Scan(&id, &payload)
+	if err == sql.ErrNoRows {
+		return 0, "", nil
+	}
+	return id, payload, err
+}
+
+// InventoryFor returns the inventory payload of a session, following a same_as link,
+// or "" if the session has none.
+func (s *Store) InventoryFor(session string) (string, error) {
+	var rawID int64
+	err := s.db.QueryRow(`SELECT raw_id FROM events WHERE agent='inventory' AND session_id=? ORDER BY id DESC LIMIT 1`, session).Scan(&rawID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	r, err := s.GetRaw(rawID)
+	if err != nil {
+		return "", err
+	}
+	var link struct {
+		SameAs int64 `json:"same_as"`
+	}
+	if json.Unmarshal([]byte(r.Payload), &link) == nil && link.SameAs > 0 {
+		if r, err = s.GetRaw(link.SameAs); err != nil {
+			return "", err
+		}
+	}
+	return r.Payload, nil
 }

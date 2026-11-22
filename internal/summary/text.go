@@ -14,8 +14,8 @@ const listLimit = 15
 func WriteText(w io.Writer, s DaySummary) {
 	fmt.Fprintf(w, "Garret, %s (local time)\n\n", s.Date)
 	c := s.Counts
-	fmt.Fprintf(w, "Sessions: %d   Sites: %d   Files written: %d   Commands: %d   MCP calls: %d\n",
-		c.Sessions, c.Sites, c.FilesWritten, c.Commands, c.MCPCalls)
+	fmt.Fprintf(w, "Sessions: %d   Sites: %d   Files written: %d   Files changed by commands: %d   Commands: %d   MCP calls: %d\n",
+		c.Sessions, c.Sites, c.FilesWritten, c.FilesChanged, c.Commands, c.MCPCalls)
 
 	fmt.Fprintf(w, "\nSessions\n")
 	if len(s.Sessions) == 0 {
@@ -30,6 +30,7 @@ func WriteText(w io.Writer, s DaySummary) {
 	}
 	list(w, "Top sites", s.Domains)
 	list(w, "Files written", s.FilesWritten)
+	list(w, "Files changed by commands", s.FilesChanged)
 	list(w, "Commands run", s.Commands)
 	list(w, "MCP tools called", s.MCP)
 }

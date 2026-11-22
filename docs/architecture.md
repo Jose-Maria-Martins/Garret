@@ -3,6 +3,7 @@
 ```
 Claude Code --HTTP hook-------------------> garret serve (127.0.0.1:47600) --> SQLite
 Claude Code --command hook (SessionStart)--> curl (async) ------------POST--^
+file watcher + session inventory (inside serve) --internal queue--^
                                                       |
                                     dashboard page + `garret today`
 ```
@@ -25,6 +26,10 @@ Claude Code waits for a synchronous hook to answer. So the HTTP handler does as 
 | `internal/server` | HTTP handlers, writer goroutine, embedded dashboard files |
 | `internal/loopback` | the only code allowed to open an outbound connection (used by `garret status`) |
 | `internal/summary` | the day summary shared by `garret today` and `/api/day` |
+| `internal/watch` | file watcher: session roots, ignore list, merging, Windows `ReadDirectoryChanges` |
+| `internal/inventory` | what is installed at session start (MCP servers, skills, plugins, hook events) |
+| `internal/background` | log file, PID file, `garret stop`, detached start |
+| `internal/autostart` | the Run-key value and the copy of the exe, behind an interface for tests |
 
 A test walks the Go files and fails if any file outside `internal/loopback` uses `http.Client`, `http.Get`, `http.Post`, `http.NewRequest`, `http.DefaultClient`, `net.Dial` or `net.DialTimeout`.
 
@@ -38,7 +43,7 @@ A test walks the Go files and fails if any file outside `internal/loopback` uses
 
 Data folder: `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support/garret/` on macOS, `$XDG_DATA_HOME/garret/` (fallback `~/.local/share/garret/`) on Linux. `GARRET_DATA_DIR` overrides it. The folder is created with mode 0700 and the database with 0600. On Windows these Unix modes are advisory only; Garret relies on the default per-user ACL of the profile folder and does not set ACLs itself. SQLite runs in WAL mode.
 
-- `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent`, `payload` (JSON text exactly as received).
+- `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent` (an adapter name, or `fs` or `inventory`), `payload` (JSON text exactly as received, or as Garret wrote it for `fs` and `inventory`).
 - `events` (rebuildable with `garret rebuild`): `id`, `raw_id`, `ts`, `agent`, `session_id`, `cwd`, `phase`, `kind`, `tool_name`, `target`, `domain`, `ok`, `bytes_in`, `bytes_out`, `duration_ms`. Indexes on `ts` and `session_id`.
 
 The `events` table has no `tool_use_id` column (the data model in the plan does not list one). The day summary therefore pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order. Two identical calls running at the same time are still paired correctly in count, but not necessarily row for row.
@@ -48,3 +53,34 @@ The `events` table has no `tool_use_id` column (the data model in the plan does 
 `GET /` serves the embedded page (plain HTML, CSS, JS; no build step). `GET /api/day?date=YYYY-MM-DD` returns the summary (default today, local time zone), `GET /api/raw/{id}` one raw payload, `GET /api/status` the counts used by `garret status`.
 
 Headline counts: sessions are distinct session ids; sites are distinct domains fetched; files written are distinct file paths; commands are shell calls; MCP calls are MCP tool calls. A tool call is counted once, not once per phase.
+
+## Internal sources: `fs` and `inventory`
+
+Besides agent hooks, two sources are written by Garret itself. They go into `events_raw` with `agent` set to `fs` or `inventory`, through the same single writer, and are derived into `events` by `adapter.Derive` like any other row, so `garret rebuild` handles them. They are not in the adapter registry, so `POST /hooks/fs` and `POST /hooks/inventory` answer 404 and a web page cannot forge them. Internal code adds to the queue with `Server.enqueue` (non-blocking, drop and count when full); nothing posts to the recorder over HTTP.
+
+Nothing in `handleHook` changed. The new work happens in the writer goroutine (after a claude-code row is stored) or in goroutines of its own.
+
+## File watcher (`internal/watch`)
+
+Goal: record files changed by commands and scripts the agent runs (`sed`, a Python script, `git checkout`, a code generator), which hooks do not see.
+
+- Roots come from sessions. After the writer stores a claude-code event with a `cwd`, it calls `Watcher.Note(session, cwd, time, ended)`, a non-blocking send on a buffered channel (full means dropped). `SessionEnd` ends the session. A session also counts as ended after 30 minutes with no event. A folder is watched while at least one session in it is active; when the last one ends the handle is closed. A folder inside another watched folder is covered by it and gets no handle of its own.
+- Refused roots, logged once: a drive root, the home folder or any folder above it, Garret's data folder, anything inside it, and any folder that contains it (the database writes would feed the watcher forever).
+- On Windows one handle per root is opened with `CreateFile` (`FILE_FLAG_BACKUP_SEMANTICS`) and read in its own goroutine with `ReadDirectoryChanges` over the whole tree (file name, directory name, last write and size filters, 64 KB buffer). Stopping calls `CancelIoEx` and then closes the handle. Other systems use a stub that opens nothing.
+- Paths with a segment named `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.next`, `target`, `dist`, `build`, `.cache`, `.idea`, `.vs`, `.gradle`, `bin` or `obj` (below the root) are ignored. The list is one variable, `ignoredDirs`.
+- Changes to one path within 1 second are merged into one change with the set of operations (`created`, `modified`, `removed`, `renamed`; a rename carries the old path). A folder that only shows as `modified` (its timestamp changed because something inside it did) is dropped.
+- If the OS reports that it lost changes (a zero-byte read or `ERROR_NOTIFY_ENUM_DIR`), one marker `{"overflow":true}` is emitted for that root.
+- Each change is a raw row `{"root","path","ops","old_path","session_id","overflow"}` with agent `fs`. With several sessions active in a root the most recently active one is named. Derived: kind `file_change`, phase `none`, target the path (`old -> new` for a rename), `cwd` the root. An overflow marker is derived as kind `file_overflow`.
+
+The summary list "Files changed by commands" holds `file_change` rows that have no claude-code `file_write` of the same path within 5 seconds (either side), counted per target. Path comparison ignores case on Windows. Matched changes are also left out of the session timeline, since the agent's own write is already there. The count is `files_changed`.
+
+## Inventory (`internal/inventory`)
+
+When the writer stores a claude-code `SessionStart` it reads what the agent has installed (names only; see `docs/agents/claude-code.md` for exactly what is and is not read) and stores a raw row with agent `inventory`. If the result equals the latest full inventory for the same `cwd` (ignoring the session id), a small row `{"session_id","cwd","same_as":<raw id>}` is stored instead, so each session still links to an inventory. Derived: one event of kind `inventory`, target like `3 MCP, 5 skills, 2 plugins`. `/api/day` includes the inventory of each session (`inventory`, following a `same_as` link) and the page shows it as "Installed". The reading runs in the writer goroutine; a missing or unreadable file is skipped. `events_raw` has an extra index on `(agent, id)` for the lookup of the latest inventory.
+
+## Running in the background (`internal/background`, `internal/autostart`)
+
+- `garret serve --background` (Windows): starts a copy of itself as `serve` with no window and no console (`HideWindow`, `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`), output to `<data dir>\garret.log` (emptied at start if over 5 MB), and returns at once. If the port is taken the new process logs that and exits.
+- `garret serve` writes its PID to `<data dir>\garret.pid` once it is listening and removes it on a clean exit, only if the file still holds its own PID. `garret stop` reads it, checks that the process is a program with the same file name as the running `garret`, kills it and removes the file. A file left by a dead process, or naming some other program, is removed and nothing is killed. Killing does not drain the queue, so events still queued (at most a few seconds' worth) are lost.
+- `garret autostart on` copies the running exe to `%LOCALAPPDATA%\Programs\garret\garret.exe` (an old copy is renamed to `garret.exe.old` first, because a running exe cannot be overwritten), writes the value `Garret` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `reg.exe`, and starts the recorder once if none answers. It refuses to run from a `go run` build (under the temp folder or a `go-build` folder). `autostart off` deletes the value and leaves the copy, the data and any running recorder; `autostart status` and `garret status` show the value. Registry and process calls go through the `autostart.Sys` interface, so tests never touch the registry.
+- The dashboard header shows a dot, green while `/api/status` answers (checked every 10 seconds) and grey otherwise, and "last event N min ago".

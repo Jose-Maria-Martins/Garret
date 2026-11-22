@@ -55,6 +55,16 @@ type Adapter interface {
 
 var registry = map[string]Adapter{}
 
+// internal holds sources that only Garret itself writes (the file watcher and the
+// session inventory). They derive events like an adapter but are not in the
+// registry, so /hooks/{agent} answers 404 for them and web clients cannot forge them.
+var internal = map[string]func(raw []byte) ([]Event, error){}
+
+// RegisterInternal adds a derive function for an internal source.
+func RegisterInternal(name string, derive func(raw []byte) ([]Event, error)) {
+	internal[name] = derive
+}
+
 // Register adds an adapter.
 func Register(a Adapter) { registry[a.Name()] = a }
 
@@ -77,11 +87,15 @@ func Names() []string {
 // Derive normalises one raw payload with the named adapter and stamps each event
 // with the receive time and agent name. Live ingestion and rebuild both use it.
 func Derive(agent string, receivedAt time.Time, raw []byte) ([]Event, error) {
-	a, ok := Get(agent)
-	if !ok {
+	var evs []Event
+	var err error
+	if f, ok := internal[agent]; ok {
+		evs, err = f(raw)
+	} else if a, ok := Get(agent); ok {
+		evs, err = a.Normalize(raw)
+	} else {
 		return nil, nil
 	}
-	evs, err := a.Normalize(raw)
 	if err != nil {
 		return nil, err
 	}

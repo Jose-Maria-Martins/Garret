@@ -20,7 +20,9 @@ import (
 
 const usage = `usage: garret <command>
 
-  serve                          run the recorder on 127.0.0.1:47600
+  serve [--background]           run the recorder on 127.0.0.1:47600 (--background: Windows only, no window)
+  stop                           stop a running recorder (Windows only)
+  autostart on|off|status        start the recorder with Windows (Windows only)
   install <agent> [--settings F] add the agent's hooks (agents: claude-code)
   uninstall <agent> [--settings F]
   status [--settings F]          recorder state, hooks, event counts
@@ -36,7 +38,11 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "serve":
-		err = cmdServe()
+		err = cmdServe(os.Args[2:])
+	case "stop":
+		err = cmdStop()
+	case "autostart":
+		err = cmdAutostart(os.Args[2:])
 	case "install":
 		err = cmdInstall(os.Args[2:], true)
 	case "uninstall":
@@ -85,7 +91,19 @@ func parseMixed(fs *flag.FlagSet, args []string) (string, error) {
 	return pos, nil
 }
 
-func cmdServe() error {
+func cmdServe(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	bg := fs.Bool("background", false, "start the recorder detached, with no window, and return (Windows only)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dir, err := app.DataDir()
+	if err != nil {
+		return err
+	}
+	if *bg {
+		return serveBackground(dir)
+	}
 	st, err := openStore()
 	if err != nil {
 		return err
@@ -93,7 +111,9 @@ func cmdServe() error {
 	defer st.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return server.New(st, app.Port).Run(ctx)
+	srv := server.New(st, app.Port)
+	srv.DataDir = dir
+	return srv.Run(ctx)
 }
 
 func cmdInstall(args []string, install bool) error {
@@ -134,6 +154,7 @@ func cmdStatus(args []string) error {
 	} else {
 		fmt.Printf("recorder: not running\n")
 	}
+	fmt.Println(autostartLine())
 	for _, n := range adapter.Names() {
 		a, _ := adapter.Get(n)
 		is, err := a.Status(adapter.InstallOpts{SettingsPath: *settings})

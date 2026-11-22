@@ -12,6 +12,7 @@
   <label>Day <input type="date" id="date"></label>
   <button type="button" id="today">Today</button>
   <span id="msg" role="status"></span>
+  <span id="rec" title="Is the recorder answering?"><i id="dot"></i> <span id="recText">checking...</span></span>
 </header>
 <main>
   <section id="counts" aria-label="Counts"></section>
@@ -22,6 +23,7 @@
   <div class="lists">
     <section><h2>Sites</h2><ul id="domains"></ul></section>
     <section><h2>Files written</h2><ul id="files"></ul></section>
+    <section><h2>Files changed by commands</h2><ul id="changed"></ul></section>
     <section><h2>MCP servers and tools</h2><ul id="mcp"></ul></section>
   </div>
 </main>

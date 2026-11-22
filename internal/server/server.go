@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,9 +20,13 @@ import (
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
+	"github.com/Jose-Maria-Martins/Garret/internal/adapter/claudecode"
 	"github.com/Jose-Maria-Martins/Garret/internal/app"
+	"github.com/Jose-Maria-Martins/Garret/internal/background"
+	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
+	"github.com/Jose-Maria-Martins/Garret/internal/watch"
 )
 
 const (
@@ -49,6 +54,14 @@ type Server struct {
 	done    chan struct{}
 	dropped atomic.Int64
 	started sync.Once
+
+	// DataDir is the data folder. When set, Run keeps garret.pid there and the watcher
+	// never watches it.
+	DataDir string
+
+	// Set by Run (tests set them directly). Both are used only by the writer goroutine.
+	watcher *watch.Watcher // nil: no file watching
+	home    string         // the home folder for the session inventory; "": no inventory
 }
 
 // New creates a server on the given port (use app.Port outside tests).
@@ -72,6 +85,9 @@ func (s *Server) StartWriter() {
 // no handler can enqueue any more.
 func (s *Server) Drain() {
 	s.StartWriter()
+	if s.watcher != nil {
+		s.watcher.Stop() // it enqueues file changes, so it must stop before the queue closes
+	}
 	close(s.queue)
 	<-s.done
 }
@@ -99,6 +115,9 @@ func (s *Server) process(it item) {
 	}
 	if err := s.st.InsertEvents(rawID, evs); err != nil {
 		log.Printf("store derived events for raw %d: %v", rawID, err)
+	}
+	if it.agent == claudecode.Name {
+		s.observe(it.at, evs)
 	}
 }
 
@@ -157,11 +176,7 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		})
 		body = wrapped
 	}
-	select {
-	case s.queue <- item{agent: agent, at: at, body: body}:
-	default:
-		s.dropped.Add(1)
-	}
+	s.enqueue(agent, at, body)
 	w.Header().Set("Content-Type", "application/json")
 	io.WriteString(w, "{}")
 }
@@ -227,6 +242,13 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("cannot listen on 127.0.0.1:%d (is another recorder running?): %w", s.port, err)
 	}
+	if s.DataDir != "" {
+		if err := background.WritePID(s.DataDir); err != nil {
+			log.Printf("write PID file: %v", err)
+		}
+		defer background.RemovePID(s.DataDir)
+	}
+	s.startServices()
 	s.StartWriter()
 	srv := &http.Server{
 		Handler:           s.Handler(),
@@ -252,4 +274,67 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// enqueue puts a body on the queue without waiting; a full queue drops it and counts it.
+// Handlers use it for hooks, and Garret's own sources (file changes, inventory) use it
+// too, so nothing but the single writer ever touches the database.
+func (s *Server) enqueue(agent string, at time.Time, body []byte) {
+	select {
+	case s.queue <- item{agent: agent, at: at, body: body}:
+	default:
+		s.dropped.Add(1)
+	}
+}
+
+// observe runs in the writer goroutine after a claude-code event is stored. It tells
+// the file watcher which sessions are active and records the inventory when a
+// session starts. Both are cheap and neither runs in the HTTP handler.
+func (s *Server) observe(at time.Time, evs []adapter.Event) {
+	for _, e := range evs {
+		if s.watcher != nil {
+			s.watcher.Note(e.SessionID, e.Cwd, at, e.Kind == "session_end")
+		}
+		if e.Kind == "session_start" && s.home != "" {
+			s.recordInventory(e.SessionID, e.Cwd, at)
+		}
+	}
+}
+
+// recordInventory stores what is installed for a session. If it is the same as the
+// last inventory for that folder it stores a small link to it instead.
+func (s *Server) recordInventory(session, cwd string, at time.Time) {
+	inv := inventory.Collect(s.home, cwd)
+	inv.SessionID = session
+	var body []byte
+	id, prev, err := s.st.LatestInventory(cwd)
+	if err != nil {
+		log.Printf("read last inventory: %v", err)
+	}
+	var old inventory.Inventory
+	if id > 0 && json.Unmarshal([]byte(prev), &old) == nil && inventory.Same(old, inv) {
+		body, _ = json.Marshal(inventory.Link{SessionID: session, Cwd: cwd, SameAs: id})
+	} else {
+		body, _ = json.Marshal(inv)
+	}
+	s.process(item{agent: inventory.Agent, at: at, body: body})
+}
+
+// startServices starts the file watcher and turns the inventory on. Only Run does this.
+func (s *Server) startServices() {
+	s.watcher = watch.New(watch.Options{
+		DataDir: s.DataDir,
+		Home:    userHome(),
+		Emit: func(c watch.Change) {
+			body, _ := json.Marshal(c)
+			s.enqueue(watch.Agent, time.Now().UTC(), body)
+		},
+	})
+	s.watcher.Start()
+	s.home = userHome()
+}
+
+func userHome() string {
+	h, _ := os.UserHomeDir()
+	return h
 }

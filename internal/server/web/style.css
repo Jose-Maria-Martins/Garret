@@ -54,3 +54,8 @@ li { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--lin
 li .n { min-width: 2.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 li .v { overflow-wrap: anywhere; }
 .empty { color: var(--muted); }
+#rec { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
+#dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); }
+#dot.on { background: var(--accent); }
+.installed { padding: 6px 12px; font-size: 0.85rem; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.installed b { color: var(--fg); }
