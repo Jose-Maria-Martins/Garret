@@ -1,4 +1,4 @@
-# Agent firewall: roadmap (updated 19 Nov 2026)
+# Agent firewall: roadmap (updated 22 Nov 2026)
 
 Goal: local-first endpoint security for AI agents. Start by recording what my own agents do (curiosity first), then give it back as a weekly Agent Rewind, then flag exposure, then enforce, then go below the agent (process and network). Second stage of my security article.
 
@@ -9,13 +9,13 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 - First platform: Windows 11 x64 (my machine). First agent: Claude Code.
 - Aim: compatible with every harness, and document everything, including a public per-agent compatibility table.
 - Hooks library: evaluate speakeasy-api/agenthooks (Go, MIT, young) in Phase 0 milestone 4. Not a dependency until reviewed. The Rust crate agent-harness-adapter-core was rejected (4 commits, not an event library).
-- Smart App Control on my PC blocks unsigned locally built `.exe` files, so for now Garret runs with `go run`. A downloadable `.exe` (Phase 0 milestone 5) needs code signing; cost and provider still to check.
+- Smart App Control blocked unsigned locally built `.exe` files, so until 22 Nov Garret ran with `go run`. I turned it off that day; Garret now runs as `garret.exe` and starts with Windows. A downloadable `.exe` for other people still needs code signing; cost and provider still to check.
 - Name: Garret. Still open: licence (leaning MIT, public from first commit), where the journal is published.
 
-## Where we are (19 Nov 2026)
-- Phase 0 is built (recorder, Claude Code adapter, `garret today`) but not done: the week of real data has not started.
-- Phase 1 is partly built: the local page exists; the file watcher and inventory do not.
-- Next big pieces: Claude Desktop capture (Cowork), then the Agent Rewind.
+## Where we are (22 Nov 2026)
+- Phase 0 is built (recorder, Claude Code adapter, `garret today`). The week of real data starts 22 Nov, with Garret installed on my PC and starting with Windows.
+- Phase 1 is built except the public landing page, which needs that real week first: local page, file watcher (Windows), inventory, autostart and a recording indicator.
+- Next pieces: token use, cost and model through OpenTelemetry so the first week has them, a tray icon and logo, Claude Desktop capture (Cowork), then the Agent Rewind.
 
 ## Capturing all of Claude (researched 17 Nov 2026)
 - Claude Code, CLI and the Desktop Code tab: hooks in `~/.claude/settings.json`. Built.
