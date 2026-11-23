@@ -52,7 +52,7 @@ func TestParseICOOfTheRealFile(t *testing.T) {
 			t.Errorf("%d px picture has only %d bytes", im.Size, len(im.Data))
 		}
 	}
-	want := []int{16, 20, 24, 32, 40, 48}
+	want := []int{16, 20, 24, 28, 32, 36, 40, 48}
 	if len(sizes) != len(want) {
 		t.Fatalf("sizes = %v, want %v", sizes, want)
 	}

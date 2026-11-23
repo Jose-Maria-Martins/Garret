@@ -1,11 +1,12 @@
 """Builds the Garret logo files from one geometry.
 
 Run from the repo root: python assets/logo/make.py
-Writes assets/logo/garret.svg (32 px and up), garret-small.svg (16 to 24 px),
-garret-512.png, and internal/tray/garret.ico. Needs Pillow.
+Writes assets/logo/garret.svg (the round-1 drawing, used from 40 px up), garret-small.svg
+(the 16 px drawing; 20 to 36 px follow the same pixel rules), garret-512.png, and
+internal/tray/garret.ico. Needs Pillow.
 
-The mark: branches grow from one trunk to points that sit exactly on a normal
-curve. Small sizes get their own drawing with fewer, thicker branches.
+The mark: branches grow from one trunk to dots on a faint bell curve. Small sizes
+get their own pixel-snapped drawing with fewer branches and no curve.
 """
 import math
 import os
@@ -13,27 +14,64 @@ from PIL import Image, ImageDraw
 
 OUT = "assets/logo"
 ICO = "internal/tray/garret.ico"
-BLUE, WHITE, CURVE = "#1E3A8A", "#FFFFFF", "#8EA3DD"
+BLUE, WHITE = "#1E3A8A", "#FFFFFF"
+CURVE = "#8393BF"  # white at 45% opacity over BLUE
 
 
-def gauss_y(x, mu, sigma, base, top):
-    return base - (base - top) * math.exp(-((x - mu) / sigma) ** 2 / 2)
+def bezier(p0, p1, p2, p3, n=30):
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        u = 1 - t
+        pts.append(tuple(u**3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t**3 * d
+                         for a, b, c, d in zip(p0, p1, p2, p3)))
+    return pts
 
 
-def design(vb, rx, mu, sigma, base, top, half, offsets, root, foot, branch_w, trunk_w, dot_r, curve_w):
-    nodes = [(mu + d, gauss_y(mu + d, mu, sigma, base, top)) for d in offsets]
-    curve = None
-    if curve_w:
-        n = 60
-        curve = [(mu - half + 2 * half * i / n, gauss_y(mu - half + 2 * half * i / n, mu, sigma, base, top)) for i in range(n + 1)]
-    return dict(vb=vb, rx=rx, curve=curve, curve_w=curve_w, nodes=nodes, root=root, foot=foot,
-                branch_w=branch_w, trunk_w=trunk_w, dot_r=dot_r)
+# The round-1 drawing the user picked (garret_logo_concepts_v2, 22 Nov), exact
+# coordinates moved from its 120 px tile at (40, 40) to the origin.
+def _o(x, y):
+    return (x - 40, y - 40)
 
 
-LARGE = design(64, 14, 32, 10.5, 44.4, 16.4, 27, [-20, -13.5, -6.5, 0, 6.5, 13.5, 20],
-               root=(32, 44.4), foot=(32, 57), branch_w=2.6, trunk_w=3.2, dot_r=2.7, curve_w=1.6)
-SMALL = design(16, 3.5, 8, 2.9, 10.4, 2.2, 0, [-5.4, -3, 0, 3, 5.4],
-               root=(8, 12.2), foot=(8, 14.8), branch_w=1.0, trunk_w=1.5, dot_r=1.1, curve_w=0)
+LARGE = dict(vb=120, rx=24, curve_w=1.5, curve_opacity=0.45,
+             curve=bezier(_o(52, 122), _o(80, 122), _o(86, 70), _o(100, 70))
+             + bezier(_o(100, 70), _o(114, 70), _o(120, 122), _o(148, 122))[1:],
+             nodes=[_o(64, 114), _o(76, 98), _o(88, 80), _o(100, 71), _o(112, 80), _o(124, 98), _o(136, 114)],
+             root=_o(100, 126), foot=_o(100, 148), branch_w=3.5, trunk_w=3.5, dot_r=4.5)
+
+
+def pixel_design(n):
+    """The round-1 drawing for one small size, snapped to the pixel grid.
+
+    Every point of LARGE is scaled to n pixels and moved to a pixel centre, so the
+    1 px trunk and centre branch and the 3 px dots land on whole pixels and stay
+    sharp. Only the slanted branches are anti-aliased. Fewer branches at small
+    sizes, evenly spread along the same line of dots: three below 24 px, five
+    below 32 px. The faint curve is left out.
+    """
+    s = n / LARGE["vb"]
+    snap = lambda v: math.floor(v * s) + 0.5
+    cx = snap(60)
+    dots = sorted(LARGE["nodes"])
+    if n < 32:
+        xs = [30, 60, 90] if n < 24 else [24, 42, 60, 78, 96]
+        dots = [(x, _along(dots, x)) for x in xs]
+    nodes = [(cx + round((x - 60) * s), snap(y)) for x, y in dots]
+    return dict(vb=n, rx=round(n * 0.2), curve=None, curve_w=0, nodes=nodes,
+                root=(cx, snap(86)), foot=(cx, snap(108)),
+                branch_w=1.0, trunk_w=1.0, dot_r=1.5)
+
+
+def _along(points, x):
+    """y on the polyline through the dots, at x."""
+    for (x1, y1), (x2, y2) in zip(points, points[1:]):
+        if x1 <= x <= x2:
+            return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+    raise ValueError(x)
+
+
+SMALL = pixel_design(16)
 
 
 def svg(d):
@@ -41,8 +79,8 @@ def svg(d):
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb} {vb}">',
            f'  <rect width="{vb}" height="{vb}" rx="{d["rx"]}" fill="{BLUE}"/>']
     if d["curve"]:
-        pts = " ".join(f"{x:.2f},{y:.2f}" for x, y in d["curve"])
-        out.append(f'  <polyline points="{pts}" fill="none" stroke="{CURVE}" stroke-width="{d["curve_w"]}" stroke-linecap="round"/>')
+        out.append(f'  <path d="M12 82 C 40 82, 46 30, 60 30 C 74 30, 80 82, 108 82" fill="none" '
+                   f'stroke="{WHITE}" stroke-opacity="{d["curve_opacity"]}" stroke-width="{d["curve_w"]}"/>')
     rx, ry = d["root"]
     paths = " ".join(f"M{rx},{ry} L{x:.2f},{y:.2f}" for x, y in d["nodes"])
     out.append(f'  <path d="{paths}" stroke="{WHITE}" stroke-width="{d["branch_w"]}" stroke-linecap="round" fill="none"/>')
@@ -73,7 +111,7 @@ def png(d, size, ss=16):
     if d["curve"]:
         pts = d["curve"]
         for p, q in zip(pts, pts[1:]):
-            line(p, q, d["curve_w"], CURVE)
+            line(p, q, d["curve_w"], CURVE)  # white at 45% over the blue
     for n in d["nodes"]:
         line(d["root"], n, d["branch_w"], WHITE)
     line(d["root"], d["foot"], d["trunk_w"], WHITE)
@@ -88,8 +126,10 @@ with open(os.path.join(OUT, "garret.svg"), "w", newline="\n") as f:
 with open(os.path.join(OUT, "garret-small.svg"), "w", newline="\n") as f:
     f.write(svg(SMALL))
 png(LARGE, 512).save(os.path.join(OUT, "garret-512.png"))
-sizes = [16, 20, 24, 32, 40, 48]  # tray and window sizes up to 200% scaling
-imgs = {n: png(SMALL if n <= 24 else LARGE, n) for n in sizes}
+# Small-icon sizes for display scales 100, 125, 150, 175, 200, 225, 250 and 300%.
+# Windows shrinks the next larger picture when its exact size is missing, which blurs it.
+sizes = [16, 20, 24, 28, 32, 36, 40, 48]
+imgs = {n: png(pixel_design(n), n) if n <= 36 else png(LARGE, n) for n in sizes}
 imgs[48].save(ICO, sizes=[(n, n) for n in sizes],
               append_images=[imgs[n] for n in sizes if n != 48], bitmap_format="bmp")
 print("wrote", OUT, ICO)
