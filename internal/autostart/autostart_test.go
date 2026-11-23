@@ -4,10 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Jose-Maria-Martins/Garret/internal/wmi"
 )
 
 // fakeSys records what autostart would do to the machine.
@@ -157,43 +158,52 @@ func TestOffAndStatus(t *testing.T) {
 	}
 }
 
-func TestRegArgsAndParsing(t *testing.T) {
+func TestRegScriptsAndParsing(t *testing.T) {
 	var calls [][]string
+	cmd := CommandLine(`C:\a b\garret.exe`)
+	answer := "found\r\n" + cmd + "\r\n"
 	s := &execSys{run: func(name string, args ...string) ([]byte, error) {
 		calls = append(calls, append([]string{name}, args...))
-		return []byte("\r\nHKEY_CURRENT_USER\\x\r\n    Garret    REG_SZ    \"C:\\a b\\garret.exe\" serve --background\r\n\r\n"), nil
+		return []byte(answer), nil
 	}}
-	cmd := CommandLine(`C:\a b\garret.exe`)
 	s.RegSet(cmd)
 	s.RegDelete()
 	got, found, err := s.RegQuery()
 	if err != nil || !found || got != cmd {
 		t.Errorf("query = %q %v %v", got, found, err)
 	}
-	want := [][]string{
-		{"reg.exe", "add", RunKey, "/v", "Garret", "/t", "REG_SZ", "/d", cmd, "/f"},
-		{"reg.exe", "delete", RunKey, "/v", "Garret", "/f"},
-		{"reg.exe", "query", RunKey, "/v", "Garret"},
+	want := []string{
+		wmi.SetString(wmi.HKCU, runKeyPath, "Garret", cmd),
+		wmi.DeleteValue(wmi.HKCU, runKeyPath, "Garret"),
+		wmi.GetCurrentUserString(runKeyPath, "Garret"),
 	}
 	for i := range want {
-		if strings.Join(calls[i], "\x00") != strings.Join(want[i], "\x00") {
-			t.Errorf("call %d = %q, want %q", i, calls[i], want[i])
+		exp := append([]string{"powershell.exe"}, wmi.Args(want[i])...)
+		if strings.Join(calls[i], "\x00") != strings.Join(exp, "\x00") {
+			t.Errorf("call %d = %q, want %q", i, calls[i], exp)
 		}
+	}
+	if !strings.Contains(want[0], "sValue='"+cmd+"'") {
+		t.Errorf("set script does not carry the command: %s", want[0])
 	}
 }
 
 func TestQueryMissingValueIsNotAnError(t *testing.T) {
-	// reg.exe exits with 1 when the value is missing. Make a real ExitError.
-	missing := &execSys{run: func(string, ...string) ([]byte, error) {
-		self, _ := os.Executable()
-		return nil, exec.Command(self, "-test.run=^$", "-test.bogusflag").Run()
-	}}
+	missing := &execSys{run: func(string, ...string) ([]byte, error) { return []byte("missing\r\n"), nil }}
 	if _, found, err := missing.RegQuery(); found || err != nil {
 		t.Errorf("missing: found=%v err=%v", found, err)
 	}
-	broken := &execSys{run: func(string, ...string) ([]byte, error) { return nil, errors.New("reg.exe not found") }}
+	broken := &execSys{run: func(string, ...string) ([]byte, error) { return nil, errors.New("powershell.exe not found") }}
 	if _, _, err := broken.RegQuery(); err == nil {
-		t.Error("a reg.exe that cannot run must be an error")
+		t.Error("a powershell.exe that cannot run must be an error")
+	}
+	failed := &execSys{run: func(string, ...string) ([]byte, error) { return []byte("boom"), errors.New("exit status 1") }}
+	if _, _, err := failed.RegQuery(); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("a failed script must be an error that carries its output: %v", err)
+	}
+	garbage := &execSys{run: func(string, ...string) ([]byte, error) { return []byte("what"), nil }}
+	if _, _, err := garbage.RegQuery(); err == nil {
+		t.Error("an unexpected answer must be an error")
 	}
 }
 

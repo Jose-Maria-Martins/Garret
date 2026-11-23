@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/Jose-Maria-Martins/Garret/internal/wmi"
 )
 
 const (
@@ -123,7 +125,9 @@ type runFunc func(name string, args ...string) ([]byte, error)
 
 type execSys struct{ run runFunc }
 
-// NewSys returns the Sys that uses reg.exe and the file system.
+// NewSys returns the Sys that uses WMI (through powershell.exe) and the file system.
+// WMI is used because a packaged app such as the Claude desktop app runs its children
+// in a container that redirects HKCU writes to a private hive, which Explorer never reads.
 func NewSys() Sys {
 	return &execSys{run: func(name string, args ...string) ([]byte, error) {
 		cmd := exec.Command(name, args...)
@@ -132,44 +136,46 @@ func NewSys() Sys {
 	}}
 }
 
+// runKeyPath is RunKey without the hive, as StdRegProv takes it.
+const runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+func (s *execSys) powershell(script string) ([]byte, error) {
+	return s.run("powershell.exe", wmi.Args(script)...)
+}
+
 func (s *execSys) RegSet(command string) error {
-	out, err := s.run("reg.exe", "add", RunKey, "/v", ValueName, "/t", "REG_SZ", "/d", command, "/f")
+	out, err := s.powershell(wmi.SetString(wmi.HKCU, runKeyPath, ValueName, command))
 	return regErr(out, err)
 }
 
 func (s *execSys) RegDelete() error {
-	out, err := s.run("reg.exe", "delete", RunKey, "/v", ValueName, "/f")
+	out, err := s.powershell(wmi.DeleteValue(wmi.HKCU, runKeyPath, ValueName))
 	return regErr(out, err)
 }
 
-// RegQuery reads the value. reg.exe exits with 1 when the value is missing; that is
-// "not found", not an error. Failing to run reg.exe at all is an error.
+// RegQuery reads the value from the real hive (HKEY_USERS\<SID>), so it reports what
+// Explorer will see at sign-in. A missing value is "not found", not an error.
 func (s *execSys) RegQuery() (string, bool, error) {
-	out, err := s.run("reg.exe", "query", RunKey, "/v", ValueName)
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return "", false, nil
-	}
+	out, err := s.powershell(wmi.GetCurrentUserString(runKeyPath, ValueName))
 	if err != nil {
-		return "", false, err
+		return "", false, regErr(out, err)
 	}
 	return parseQuery(string(out))
 }
 
-// parseQuery finds the REG_SZ line of `reg query` output:
-//
-//	Garret    REG_SZ    "C:\x\garret.exe" serve --background
+// parseQuery reads the output of wmi.GetCurrentUserString: "found" and the value on the
+// next line, or "missing".
 func parseQuery(out string) (string, bool, error) {
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.TrimSpace(line)
-		if !strings.HasPrefix(f, ValueName) {
-			continue
-		}
-		if _, rest, ok := strings.Cut(f, "REG_SZ"); ok {
-			return strings.TrimSpace(rest), true, nil
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	switch strings.TrimSpace(lines[0]) {
+	case wmi.Missing:
+		return "", false, nil
+	case wmi.Found:
+		if len(lines) > 1 {
+			return strings.TrimSpace(lines[1]), true, nil
 		}
 	}
-	return "", false, nil
+	return "", false, fmt.Errorf("unexpected answer from WMI: %q", strings.TrimSpace(out))
 }
 
 func regErr(out []byte, err error) error {
