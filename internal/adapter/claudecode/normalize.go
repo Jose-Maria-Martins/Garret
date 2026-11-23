@@ -47,10 +47,17 @@ func (a *Adapter) Normalize(raw []byte) ([]adapter.Event, error) {
 		ev.Kind, ev.Target = "prompt", firstChars(p.Prompt, promptTargetChars)
 		n := int64(len(p.Prompt))
 		ev.BytesIn = &n
-	case "SubagentStart":
-		ev.Kind, ev.Phase, ev.Target = "subagent", "before", p.AgentType
-	case "SubagentStop":
-		ev.Kind, ev.Phase, ev.Target = "subagent", "after", p.AgentType
+	case "SubagentStart", "SubagentStop":
+		ev.Phase = "before"
+		if p.HookEventName == "SubagentStop" {
+			ev.Phase = "after"
+		}
+		// Claude Code's own background helpers send these with no agent type.
+		if p.AgentType == "" {
+			ev.Target = "background agent"
+		} else {
+			ev.Kind, ev.Target = "subagent", p.AgentType
+		}
 	case "PreToolUse", "PostToolUse", "PostToolUseFailure":
 		tool(&ev, &p)
 	default:
