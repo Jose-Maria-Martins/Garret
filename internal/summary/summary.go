@@ -38,12 +38,71 @@ type Session struct {
 	Events []store.Row `json:"events"`
 	// Inventory is what the agent had installed at session start (the stored payload).
 	Inventory json.RawMessage `json:"inventory,omitempty"`
+	// Usage is the model usage of the session, when Claude Code telemetry reported any.
+	Usage *Usage `json:"usage,omitempty"`
+}
+
+// Tally is a sum of model requests.
+type Tally struct {
+	CostUSD             float64 `json:"cost_usd"`
+	Requests            int64   `json:"requests"`
+	InputTokens         int64   `json:"input_tokens"` // excludes cache tokens
+	OutputTokens        int64   `json:"output_tokens"`
+	CacheReadTokens     int64   `json:"cache_read_tokens"`
+	CacheCreationTokens int64   `json:"cache_creation_tokens"`
+}
+
+// ModelUsage is a Tally for one model.
+type ModelUsage struct {
+	Model string `json:"model"`
+	Tally
+}
+
+// Usage is a Tally with its per-model breakdown, most expensive model first.
+type Usage struct {
+	Tally
+	Models []ModelUsage `json:"models"`
+}
+
+func (t *Tally) add(u store.UsageRow) {
+	t.CostUSD += u.CostUSD
+	t.Requests += u.Requests
+	t.InputTokens += u.InputTokens
+	t.OutputTokens += u.OutputTokens
+	t.CacheReadTokens += u.CacheReadTokens
+	t.CacheCreationTokens += u.CacheCreationTokens
+}
+
+// usageOf sums rows into a Usage; models are ranked by cost, then name.
+func usageOf(rows []store.UsageRow) *Usage {
+	u := &Usage{Models: []ModelUsage{}}
+	byModel := map[string]*ModelUsage{}
+	for _, r := range rows {
+		u.add(r)
+		m := byModel[r.Model]
+		if m == nil {
+			m = &ModelUsage{Model: r.Model}
+			byModel[r.Model] = m
+		}
+		m.add(r)
+	}
+	for _, m := range byModel {
+		u.Models = append(u.Models, *m)
+	}
+	sort.Slice(u.Models, func(i, j int) bool {
+		if u.Models[i].CostUSD != u.Models[j].CostUSD {
+			return u.Models[i].CostUSD > u.Models[j].CostUSD
+		}
+		return u.Models[i].Model < u.Models[j].Model
+	})
+	return u
 }
 
 // DaySummary is everything shown for one day.
 type DaySummary struct {
 	Date         string    `json:"date"`
 	Counts       Counts    `json:"counts"`
+	Usage        *Usage    `json:"usage"`    // all model usage of the day; Requests is 0 when there is none
 	Sessions     []Session `json:"sessions"` // newest first
 	Domains      []Named   `json:"domains"`
 	FilesWritten []Named   `json:"files_written"`
@@ -61,6 +120,20 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 		return DaySummary{}, err
 	}
 	sum := build(from.Format("2006-01-02"), rows)
+	usage, err := st.UsageBetween(from, to)
+	if err != nil {
+		return DaySummary{}, err
+	}
+	sum.Usage = usageOf(usage)
+	bySession := map[string][]store.UsageRow{}
+	for _, u := range usage {
+		bySession[u.SessionID] = append(bySession[u.SessionID], u)
+	}
+	for i := range sum.Sessions {
+		if rs := bySession[sum.Sessions[i].ID]; len(rs) > 0 {
+			sum.Sessions[i].Usage = usageOf(rs)
+		}
+	}
 	for i := range sum.Sessions {
 		inv, err := st.InventoryFor(sum.Sessions[i].ID)
 		if err != nil {
@@ -74,7 +147,7 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 }
 
 func build(date string, rows []store.Row) DaySummary {
-	sum := DaySummary{Date: date, Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}}
+	sum := DaySummary{Date: date, Usage: usageOf(nil), Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}}
 	rows, changed := dropMatchedChanges(rows)
 	rows = hideMatchedBefore(rows)
 

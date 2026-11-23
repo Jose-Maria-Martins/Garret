@@ -22,7 +22,7 @@ Three rules shaped the design:
 
 - The agent must not get slower. Garret replies before it touches the database. On my machine a hook call took a median of 2.7 ms over 100 requests, and about 2 ms to fail when Garret is stopped.
 - If Garret is stopped or broken, Claude Code carries on as if it were not installed.
-- Nothing leaves the computer. Garret makes no outbound network calls, has no telemetry and never reads the agent's login or API keys.
+- Nothing leaves the computer. Garret makes no outbound network calls, has no telemetry of its own and never reads the agent's login or API keys.
 
 ## Install
 
@@ -53,10 +53,27 @@ There is no signed release yet. Windows Smart App Control blocks unsigned `.exe`
 | `garret stop` | Stops a recorder started in the background cleanly, so queued events are saved; it only kills the process as a fallback |
 | `garret autostart on`, `off`, `status` | Starts Garret with Windows, stops doing that, or says which it is |
 | `garret install claude-code` | Adds the hooks to Claude Code's settings |
-| `garret uninstall claude-code` | Removes only the hooks Garret added |
-| `garret status` | Shows if the recorder is running, if the hooks and autostart are on, and the event count |
-| `garret today` | Prints a text summary of the day: sessions, sites, files written, files changed by commands, commands, MCP tools |
+| `garret install claude-code --telemetry` | Also turns on Claude Code's usage events, so Garret shows tokens and cost (see Tokens and cost) |
+| `garret uninstall claude-code` | Removes only the hooks and telemetry settings Garret added |
+| `garret status` | Shows if the recorder is running, if the hooks, usage telemetry and autostart are on, the event count and when the last usage event arrived |
+| `garret today` | Prints a text summary of the day: sessions, sites, files written, files changed by commands, commands, MCP tools, and cost and tokens per model when usage was reported |
 | `garret rebuild` | Derives the readable events again from the raw ones |
+
+## Tokens and cost
+
+Claude Code can export a usage event for each model request. To have it send them to Garret:
+
+```
+garret.exe install claude-code --telemetry
+```
+
+This adds six keys to the `env` block of `~/.claude/settings.json` (same backup and merge rules as the hooks). If one of those keys already has a different value, for example because you run your own collector, Garret changes nothing there, says which key it is and leaves usage off. A Claude Code session started afterwards picks it up; running sessions do not. `uninstall claude-code` removes only the keys that still hold Garret's values.
+
+Claude Code posts the events as JSON to `http://127.0.0.1:47600/v1/logs`, in batches every few seconds. Per request Garret keeps the model, cost, the input, output, cache read and cache write token counts, the duration and the request id. It also keeps the names of the other events (prompt, tool result and so on) and their non-identifying attributes. Before anything is written to disk it drops the email, the account and organisation ids, the user id, the host name and any content (prompts, responses, tool input). The raw export is never stored. If the same request arrives twice, it is counted once.
+
+`garret today` and the page then show the day's cost in US$, the number of requests, the tokens and a per-model breakdown, and the same per session. The cost is the figure Claude Code reports. On a subscription plan it is an estimate, not a bill.
+
+This covers Claude Code in the CLI and the Code tab of the desktop app. It does not cover Cowork. Only JSON is accepted; if Claude Code is set to protobuf, Garret answers 415 and counts the refusal.
 
 ## What it cannot see
 
@@ -66,7 +83,7 @@ Files are covered better. While a session is active in a folder, Garret watches 
 
 ## Your data
 
-The database holds your prompts, file paths, commands and sometimes file contents, so treat it as sensitive. For installed MCP servers it keeps names, the command name or the host only, never arguments, environment values or headers. It lives in `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support/garret/` on macOS and `~/.local/share/garret/` on Linux. The page is served on loopback only.
+The database holds your prompts, file paths, commands and sometimes file contents, so treat it as sensitive. Usage events add model names, token counts and costs, but no email or account. For installed MCP servers it keeps names, the command name or the host only, never arguments, environment values or headers. It lives in `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support/garret/` on macOS and `~/.local/share/garret/` on Linux. The page is served on loopback only.
 
 ## Remove it completely
 

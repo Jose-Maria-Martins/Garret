@@ -3,6 +3,7 @@
 ```
 Claude Code --HTTP hook-------------------> garret serve (127.0.0.1:47600) --> SQLite
 Claude Code --command hook (SessionStart)--> curl (async) ------------POST--^
+Claude Code --OTLP/JSON usage events (opt-in)--POST /v1/logs-------------^
 file watcher + session inventory (inside serve) --internal queue--^
                                                       |
                                     dashboard page + `garret today`
@@ -14,13 +15,23 @@ Garret is watch only. It records what an agent does and never blocks, changes or
 
 Claude Code waits for a synchronous hook to answer. So the HTTP handler does as little as possible: it reads the body (at most 1 MB; a larger body is stored as a truncated copy inside a wrapper that says so), puts `(agent, received_at, body)` on a buffered channel of 1024 entries and replies `200` with `{}`. It never waits for the database. One writer goroutine takes entries off the channel, inserts the raw row, runs the adapter's `Normalize` and inserts the derived rows. If the channel is full the event is dropped and counted (`dropped` in `garret status`), and the reply is still `{}`. If the recorder is not running, a POST to a closed loopback port fails in about 2 ms and Claude Code carries on (a failed or timed-out HTTP hook is non-blocking unless `onFailure` is `block`, which Garret never sets).
 
+## Usage telemetry receiver
+
+`POST /v1/logs` receives Claude Code's OpenTelemetry events (`garret install claude-code --telemetry` sets the env keys that make it send them). It sits behind the same guard as the hooks and follows the same pattern as `handleHook`: it reads the body, puts it on the same queue and replies `200` with `{}` before anything is parsed or stored. The queue item has a `telemetry` flag that tells the writer to take the telemetry path instead of the hook path.
+
+- Only `Content-Type: application/json` is accepted. Anything else (protobuf, for example) gets `415`; refusals are counted and the first one is logged, so a misconfigured exporter does not fill the log.
+- The body is read up to 4 MiB. A larger body is discarded and counted in `dropped`. A body that is not valid OTLP JSON is counted and the first one logged, without its content.
+- The writer calls `telemetry.Parse`. It accepts `intValue`, `doubleValue` and `stringValue` numbers, takes the event name from the `event.name` attribute or else the log body, and strips a `claude_code.` prefix. It drops these keys from record and resource attributes: `user.email`, `user.account_uuid`, `user.account_id`, `user.id`, `organization.id`, `host.name`, `host.id`, `prompt`, `prompt_text`, `response`, `body`, `tool_parameters`, `tool_input`. The raw body is never stored (it holds the email), so telemetry has no row in `events_raw` and `garret rebuild` does not touch it.
+- `Store.InsertTelemetry` writes one `telemetry` row per record and, for `api_request` events, one `api_requests` row. An `api_request` with a `request_id` that is already stored is skipped whole, because exporters retry.
+
 ## Packages
 
 | Path | Job |
 | --- | --- |
 | `cmd/garret` | command dispatch with the standard library `flag` |
 | `internal/app` | program name, port, data folder per OS |
-| `internal/store` | SQLite schema, raw insert, derived insert, queries, rebuild |
+| `internal/store` | SQLite schema, raw insert, derived insert, telemetry insert, queries, rebuild |
+| `internal/telemetry` | reads an OTLP JSON logs body, drops identity and content, returns sanitised records |
 | `internal/adapter` | `Event`, the `Adapter` interface, registry, `Derive` |
 | `internal/adapter/claudecode` | normalise, install, uninstall, status |
 | `internal/server` | HTTP handlers, writer goroutine, embedded dashboard files |
@@ -49,9 +60,18 @@ Data folder: `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support
 
 The `events` table has no `tool_use_id` column (the data model in the plan does not list one). The day summary therefore pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order. Two identical calls running at the same time are still paired correctly in count, but not necessarily row for row.
 
+### Telemetry tables
+
+- `telemetry`: `id`, `received_at`, `ts` (`event.timestamp`, else `timeUnixNano`, else `received_at`), `name` (short form, for example `api_request`), `session_id`, `service` (`claude-code`, or `claude-code-desktop`), `attrs` (JSON object of the kept record attributes, plus the kept resource attributes under `resource`). Index on `received_at`.
+- `api_requests`: `id`, `telemetry_id`, `ts`, `session_id`, `service`, `model`, `cost_usd`, `input_tokens` (Claude Code leaves cache tokens out of it), `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `duration_ms`, `query_source`, `speed`, `effort`, `agent_name`, `prompt_id`, `request_id`. Indexes on `ts` and `session_id`, and a unique index on `request_id` where it is not empty. If `cost_usd` is missing, `cost_usd_micros` divided by a million is used.
+
+Both are created with `CREATE ... IF NOT EXISTS`, so an existing database gains them when it is opened. `Totals.LastTelemetry` (in `/api/status` and `garret status`) is the newest `telemetry.received_at`.
+
 ## Dashboard and summary
 
 `GET /` serves the embedded page (plain HTML, CSS, JS; no build step). `GET /api/day?date=YYYY-MM-DD` returns the summary (default today, local time zone), `GET /api/raw/{id}` one raw payload, `GET /api/status` the counts used by `garret status`.
+
+`/api/day` also returns `usage` for the day (cost, requests, the four token counts and `models`, ranked by cost) and a `usage` object on each session that has any. A session is matched by `session.id` equal to the hook `session_id`. The page shows the day cost beside the counts, the token and model line under them, and a "Usage" line in each session.
 
 Headline counts: sessions are distinct session ids; sites are distinct domains fetched; files written are distinct file paths; commands are shell calls; MCP calls are MCP tool calls. A tool call is counted once, not once per phase.
 

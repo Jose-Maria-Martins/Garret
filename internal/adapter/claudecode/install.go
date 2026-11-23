@@ -226,11 +226,20 @@ func (a *Adapter) Install(opts adapter.InstallOpts) error {
 			opts.Printf("%s: added http hook %s", ev, hookURL())
 		}
 	}
+	if changed {
+		root.set("hooks", hooks.bytes())
+	}
+	if opts.Telemetry {
+		envChanged, err := addTelemetry(root, opts)
+		if err != nil {
+			return err
+		}
+		changed = changed || envChanged
+	}
 	if !changed {
 		opts.Printf("Nothing to change in %s", path)
 		return nil
 	}
-	root.set("hooks", hooks.bytes())
 	if err := save(path, root, existed); err != nil {
 		return err
 	}
@@ -252,19 +261,39 @@ func (a *Adapter) Uninstall(opts adapter.InstallOpts) error {
 		opts.Printf("%s does not exist; nothing to remove", path)
 		return nil
 	}
+	changed, err := removeHooks(root, opts, path)
+	if err != nil {
+		return err
+	}
+	envChanged, err := removeTelemetry(root, opts)
+	if err != nil {
+		return err
+	}
+	if !changed && !envChanged {
+		return nil
+	}
+	if err := save(path, root, existed); err != nil {
+		return err
+	}
+	opts.Printf("Wrote %s", path)
+	return nil
+}
+
+// removeHooks removes the Garret hooks from root and reports whether it changed it.
+func removeHooks(root *ordered, opts adapter.InstallOpts, path string) (bool, error) {
 	if _, ok := root.vals["hooks"]; !ok {
 		opts.Printf("No hooks in %s; nothing to remove", path)
-		return nil
+		return false, nil
 	}
 	hooks, err := hooksOf(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	changed := false
 	for _, ev := range append([]string(nil), hooks.keys...) {
 		groups, err := groupsOf(hooks, ev)
 		if err != nil {
-			return err
+			return false, err
 		}
 		var kept []json.RawMessage
 		removed := 0
@@ -301,18 +330,14 @@ func (a *Adapter) Uninstall(opts adapter.InstallOpts) error {
 	}
 	if !changed {
 		opts.Printf("No Garret hooks found in %s", path)
-		return nil
+		return false, nil
 	}
 	if len(hooks.keys) == 0 {
 		root.del("hooks")
 	} else {
 		root.set("hooks", hooks.bytes())
 	}
-	if err := save(path, root, existed); err != nil {
-		return err
-	}
-	opts.Printf("Wrote %s", path)
-	return nil
+	return true, nil
 }
 
 // Status reports which events have a Garret hook.
@@ -347,6 +372,7 @@ func (a *Adapter) Status(opts adapter.InstallOpts) (adapter.InstallStatus, error
 		}
 	}
 	st.Installed = len(st.Events) == len(allEvents)
+	st.Telemetry = telemetryOn(root)
 	st.Detail = fmt.Sprintf("%d of %d events hooked in %s", len(st.Events), len(allEvents), path)
 	return st, nil
 }

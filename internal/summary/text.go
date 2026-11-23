@@ -16,6 +16,12 @@ func WriteText(w io.Writer, s DaySummary) {
 	c := s.Counts
 	fmt.Fprintf(w, "Sessions: %d   Sites: %d   Files written: %d   Files changed by commands: %d   Commands: %d   MCP calls: %d\n",
 		c.Sessions, c.Sites, c.FilesWritten, c.FilesChanged, c.Commands, c.MCPCalls)
+	if u := s.Usage; u != nil && u.Requests > 0 {
+		fmt.Fprintf(w, "Usage: US$%.2f   Requests: %d   %s\n", u.CostUSD, u.Requests, tokens(u.Tally))
+		for _, m := range u.Models {
+			fmt.Fprintf(w, "  %s  US$%.2f   %d requests   %s\n", m.Model, m.CostUSD, m.Requests, tokens(m.Tally))
+		}
+	}
 
 	fmt.Fprintf(w, "\nSessions\n")
 	if len(s.Sessions) == 0 {
@@ -33,6 +39,10 @@ func WriteText(w io.Writer, s DaySummary) {
 	list(w, "Files changed by commands", s.FilesChanged)
 	list(w, "Commands run", s.Commands)
 	list(w, "MCP tools called", s.MCP)
+}
+
+func tokens(t Tally) string {
+	return fmt.Sprintf("input %d, output %d, cache read %d, cache write %d tokens", t.InputTokens, t.OutputTokens, t.CacheReadTokens, t.CacheCreationTokens)
 }
 
 func list(w io.Writer, title string, items []Named) {

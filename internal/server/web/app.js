@@ -38,6 +38,32 @@ function renderCounts(c) {
   }
 }
 
+function money(n) {
+  return "US$" + n.toFixed(2);
+}
+
+function tokens(u) {
+  const n = (x) => x.toLocaleString();
+  return "input " + n(u.input_tokens) + ", output " + n(u.output_tokens) +
+    ", cache read " + n(u.cache_read_tokens) + ", cache write " + n(u.cache_creation_tokens) + " tokens";
+}
+
+function modelsText(u) {
+  return u.models.map((m) => m.model + " " + money(m.cost_usd)).join(", ");
+}
+
+// Day total from Claude Code telemetry; hidden when there is none.
+function renderUsage(u) {
+  const p = $("usage");
+  p.hidden = !u || !u.requests;
+  if (p.hidden) return;
+  const box = $("counts");
+  const d = el("div", "count");
+  d.append(el("b", "", money(u.cost_usd)), el("span", "", "Cost (" + u.requests + " requests)"));
+  box.append(d);
+  p.textContent = tokens(u) + ". " + modelsText(u);
+}
+
 function renderList(id, items) {
   const ul = $(id);
   ul.replaceChildren();
@@ -98,6 +124,11 @@ function renderTimeline(sessions) {
     const h = el("h3", "", s.id || "(no session id)");
     h.append(el("span", "", "  " + clock(s.start) + " to " + clock(s.end) + "  " + s.cwd));
     sec.append(h);
+    if (s.usage) {
+      const u = el("div", "installed");
+      u.append(el("b", "", "Usage "), el("span", "", money(s.usage.cost_usd) + ", " + s.usage.requests + " requests, " + tokens(s.usage) + ". " + modelsText(s.usage)));
+      sec.append(u);
+    }
     if (s.inventory) sec.append(installed(s.inventory));
     for (const ev of s.events) {
       const wrap = el("div");
@@ -122,6 +153,7 @@ async function load() {
     if (!r.ok) throw new Error(r.status + " " + (await r.text()));
     const d = await r.json();
     renderCounts(d.counts);
+    renderUsage(d.usage);
     renderTimeline(d.sessions);
     renderList("domains", d.domains);
     renderList("files", d.files_written);

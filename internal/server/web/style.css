@@ -59,3 +59,4 @@ li .v { overflow-wrap: anywhere; }
 #dot.on { background: var(--accent); }
 .installed { padding: 6px 12px; font-size: 0.85rem; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .installed b { color: var(--fg); }
+.usage { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }

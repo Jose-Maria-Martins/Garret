@@ -21,6 +21,9 @@ var Addr = "127.0.0.1:" + strconv.Itoa(Port)
 // HookURLPrefix identifies hook entries that belong to Garret.
 var HookURLPrefix = "http://" + Addr + "/hooks/"
 
+// LogsURL is where Claude Code sends its OpenTelemetry log events.
+var LogsURL = "http://" + Addr + "/v1/logs"
+
 // DataDir returns the data folder. GARRET_DATA_DIR overrides it.
 func DataDir() (string, error) {
 	if d := os.Getenv("GARRET_DATA_DIR"); d != "" {

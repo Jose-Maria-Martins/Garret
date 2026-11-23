@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
+	"github.com/Jose-Maria-Martins/Garret/internal/telemetry"
 	_ "modernc.org/sqlite"
 )
 
@@ -43,6 +44,39 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
 CREATE INDEX IF NOT EXISTS events_raw_agent ON events_raw(agent, id);
+CREATE TABLE IF NOT EXISTS telemetry (
+  id INTEGER PRIMARY KEY,
+  received_at TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL DEFAULT '',
+  service TEXT NOT NULL DEFAULT '',
+  attrs TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS telemetry_received ON telemetry(received_at);
+CREATE TABLE IF NOT EXISTS api_requests (
+  id INTEGER PRIMARY KEY,
+  telemetry_id INTEGER NOT NULL,
+  ts TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  service TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  cost_usd REAL NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  query_source TEXT NOT NULL DEFAULT '',
+  speed TEXT NOT NULL DEFAULT '',
+  effort TEXT NOT NULL DEFAULT '',
+  agent_name TEXT NOT NULL DEFAULT '',
+  prompt_id TEXT NOT NULL DEFAULT '',
+  request_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS api_requests_ts ON api_requests(ts);
+CREATE INDEX IF NOT EXISTS api_requests_session ON api_requests(session_id);
+CREATE UNIQUE INDEX IF NOT EXISTS api_requests_request ON api_requests(request_id) WHERE request_id <> '';
 `
 
 // Store is the database handle.
@@ -187,6 +221,8 @@ type Totals struct {
 	Raw       int64  `json:"raw_events"`
 	Events    int64  `json:"events"`
 	LastEvent string `json:"last_event"`
+	// LastTelemetry is when the last telemetry record arrived, or "".
+	LastTelemetry string `json:"last_telemetry"`
 }
 
 // Totals returns counts and the time of the last stored event.
@@ -203,6 +239,11 @@ func (s *Store) Totals() (Totals, error) {
 		return t, err
 	}
 	t.LastEvent = last.String
+	var lastTel sql.NullString
+	if err := s.db.QueryRow(`SELECT MAX(received_at) FROM telemetry`).Scan(&lastTel); err != nil {
+		return t, err
+	}
+	t.LastTelemetry = lastTel.String
 	return t, nil
 }
 
@@ -318,4 +359,84 @@ func (s *Store) InventoryFor(session string) (string, error) {
 		}
 	}
 	return r.Payload, nil
+}
+
+// InsertTelemetry stores sanitised telemetry records. An api_request whose request_id
+// is already stored is skipped whole (exporters retry), so it is stored once.
+func (s *Store) InsertTelemetry(receivedAt time.Time, recs []telemetry.Record) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, r := range recs {
+		a := r.API
+		if a != nil && a.RequestID != "" {
+			var one int
+			err := tx.QueryRow(`SELECT 1 FROM api_requests WHERE request_id=?`, a.RequestID).Scan(&one)
+			if err == nil {
+				continue
+			}
+			if err != sql.ErrNoRows {
+				return err
+			}
+		}
+		attrs, err := json.Marshal(r.Attrs)
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec(`INSERT INTO telemetry(received_at, ts, name, session_id, service, attrs) VALUES(?,?,?,?,?,?)`,
+			FormatTime(receivedAt), FormatTime(r.TS), r.Name, r.SessionID, r.Service, string(attrs))
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			continue
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO api_requests(telemetry_id, ts, session_id, service, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, query_source, speed, effort, agent_name, prompt_id, request_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, FormatTime(r.TS), r.SessionID, r.Service, a.Model, a.CostUSD, a.InputTokens, a.OutputTokens, a.CacheReadTokens, a.CacheCreationTokens,
+			a.DurationMS, a.QuerySource, a.Speed, a.Effort, a.AgentName, a.PromptID, a.RequestID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UsageRow is the model requests of one session and model, summed.
+type UsageRow struct {
+	SessionID           string
+	Model               string
+	Requests            int64
+	CostUSD             float64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+}
+
+// UsageBetween sums api_requests with from <= ts < to per session and model.
+func (s *Store) UsageBetween(from, to time.Time) ([]UsageRow, error) {
+	rows, err := s.db.Query(`SELECT session_id, model, COUNT(*), SUM(cost_usd), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(cache_creation_tokens)
+FROM api_requests WHERE ts >= ? AND ts < ? GROUP BY session_id, model ORDER BY session_id, model`, FormatTime(from), FormatTime(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageRow
+	for rows.Next() {
+		var u UsageRow
+		if err := rows.Scan(&u.SessionID, &u.Model, &u.Requests, &u.CostUSD, &u.InputTokens, &u.OutputTokens, &u.CacheReadTokens, &u.CacheCreationTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

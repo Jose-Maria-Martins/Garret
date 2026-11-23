@@ -1,0 +1,37 @@
+{"resourceLogs":[{
+ "resource":{"attributes":[
+  {"key":"service.name","value":{"stringValue":"claude-code"}},
+  {"key":"service.version","value":{"stringValue":"2.1.0"}},
+  {"key":"os.type","value":{"stringValue":"windows"}},
+  {"key":"host.name","value":{"stringValue":"DESKTOP-PRIVATE"}},
+  {"key":"user.email","value":{"stringValue":"jose@example.com"}}]},
+ "scopeLogs":[{"scope":{"name":"com.anthropic.claude_code.events"},"logRecords":[
+  {"timeUnixNano":"1795428000000000000","body":{"stringValue":"claude_code.api_request"},"attributes":[
+   {"key":"event.name","value":{"stringValue":"api_request"}},
+   {"key":"event.timestamp","value":{"stringValue":"2026-11-23T10:00:00.000Z"}},
+   {"key":"session.id","value":{"stringValue":"sess-1"}},
+   {"key":"user.email","value":{"stringValue":"jose@example.com"}},
+   {"key":"user.account_uuid","value":{"stringValue":"acct-uuid-1"}},
+   {"key":"organization.id","value":{"stringValue":"org-1"}},
+   {"key":"model","value":{"stringValue":"claude-opus-4-7"}},
+   {"key":"cost_usd","value":{"doubleValue":0.0123}},
+   {"key":"input_tokens","value":{"intValue":"1500"}},
+   {"key":"output_tokens","value":{"intValue":"200"}},
+   {"key":"cache_read_tokens","value":{"doubleValue":3000}},
+   {"key":"cache_creation_tokens","value":{"intValue":"40"}},
+   {"key":"duration_ms","value":{"intValue":"2500"}},
+   {"key":"query_source","value":{"stringValue":"repl_main_thread"}},
+   {"key":"request_id","value":{"stringValue":"req_1"}}]},
+  {"timeUnixNano":"1795428001000000000","body":{"stringValue":"claude_code.user_prompt"},"attributes":[
+   {"key":"session.id","value":{"stringValue":"sess-1"}},
+   {"key":"user.email","value":{"stringValue":"jose@example.com"}},
+   {"key":"prompt","value":{"stringValue":"my secret prompt"}},
+   {"key":"prompt_length","value":{"intValue":"16"}}]},
+  {"timeUnixNano":"1795428002000000000","body":{"stringValue":"claude_code.api_request"},"attributes":[
+   {"key":"session.id","value":{"stringValue":"sess-2"}},
+   {"key":"model","value":{"stringValue":"claude-haiku-4-5"}},
+   {"key":"cost_usd_micros","value":{"intValue":2500}},
+   {"key":"input_tokens","value":{"intValue":10}},
+   {"key":"output_tokens","value":{"doubleValue":"7"}},
+   {"key":"request_id","value":{"stringValue":"req_2"}}]}
+ ]}]}]}

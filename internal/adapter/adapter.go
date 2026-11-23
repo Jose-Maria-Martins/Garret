@@ -27,6 +27,7 @@ type Event struct {
 type InstallOpts struct {
 	SettingsPath string
 	BinaryPath   string
+	Telemetry    bool                             // Install also turns on the agent's usage telemetry to the recorder
 	Out          func(format string, args ...any) // progress lines; may be nil
 }
 
@@ -41,6 +42,7 @@ func (o InstallOpts) Printf(format string, args ...any) {
 type InstallStatus struct {
 	Installed bool
 	Events    []string // events that have a Garret hook
+	Telemetry bool     // the agent's usage telemetry is set to send to the recorder
 	Detail    string
 }
 

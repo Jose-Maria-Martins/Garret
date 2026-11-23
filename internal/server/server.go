@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
+	"github.com/Jose-Maria-Martins/Garret/internal/telemetry"
 	"github.com/Jose-Maria-Martins/Garret/internal/watch"
 )
 
@@ -34,15 +36,18 @@ const (
 	MaxBody = 1 << 20
 	// QueueSize is the capacity of the buffered channel between handlers and the writer.
 	QueueSize = 1024
+	// MaxTelemetryBody is the largest telemetry body read; a larger one is dropped.
+	MaxTelemetryBody = 4 << 20
 )
 
 //go:embed web
 var webFS embed.FS
 
 type item struct {
-	agent string
-	at    time.Time
-	body  []byte
+	agent     string
+	at        time.Time
+	body      []byte
+	telemetry bool // body is an OTLP logs payload, not a hook body
 }
 
 // Server holds the recorder state.
@@ -54,6 +59,11 @@ type Server struct {
 	done    chan struct{}
 	dropped atomic.Int64
 	started sync.Once
+
+	// Telemetry bodies refused (not JSON) or unreadable are counted, and logged once.
+	refused    atomic.Int64
+	refusedLog sync.Once
+	badLog     sync.Once
 
 	// DataDir is the data folder. When set, Run keeps garret.pid there and the watcher
 	// never watches it.
@@ -106,6 +116,10 @@ func (s *Server) writer() {
 }
 
 func (s *Server) process(it item) {
+	if it.telemetry {
+		s.processTelemetry(it)
+		return
+	}
 	rawID, err := s.st.InsertRaw(it.agent, it.at, it.body)
 	if err != nil {
 		log.Printf("store raw event: %v", err)
@@ -124,10 +138,25 @@ func (s *Server) process(it item) {
 	}
 }
 
+// processTelemetry sanitises one OTLP logs body and stores the result. The body itself
+// is never stored: it carries the user's email.
+func (s *Server) processTelemetry(it item) {
+	recs, err := telemetry.Parse(it.body, it.at)
+	if err != nil {
+		s.refused.Add(1)
+		s.badLog.Do(func() { log.Printf("telemetry: a body was not valid OTLP JSON (later ones are counted, not logged)") })
+		return
+	}
+	if err := s.st.InsertTelemetry(it.at, recs); err != nil {
+		log.Printf("store telemetry: %v", err)
+	}
+}
+
 // Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /hooks/{agent}", s.handleHook)
+	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/day", s.handleDay)
 	mux.HandleFunc("GET /api/raw/{id}", s.handleRaw)
@@ -180,6 +209,29 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		body = wrapped
 	}
 	s.enqueue(agent, at, body)
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, "{}")
+}
+
+// handleLogs receives Claude Code's OpenTelemetry log export. Like handleHook it
+// replies {} before parsing or touching the database.
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		s.refused.Add(1)
+		s.refusedLog.Do(func() {
+			log.Printf("telemetry: refused a body that is not JSON; Claude Code needs OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json (later ones are counted, not logged)")
+		})
+		http.Error(w, "send application/json (OTLP over http/json)", http.StatusUnsupportedMediaType)
+		return
+	}
+	at := time.Now().UTC()
+	body, err := io.ReadAll(io.LimitReader(r.Body, MaxTelemetryBody+1))
+	if err == nil && len(body) > MaxTelemetryBody {
+		io.Copy(io.Discard, r.Body)
+		s.dropped.Add(1)
+	} else if err == nil {
+		s.put(item{at: at, body: body, telemetry: true})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	io.WriteString(w, "{}")
 }
@@ -286,8 +338,12 @@ func (s *Server) Run(ctx context.Context) error {
 // Handlers use it for hooks, and Garret's own sources (file changes, inventory) use it
 // too, so nothing but the single writer ever touches the database.
 func (s *Server) enqueue(agent string, at time.Time, body []byte) {
+	s.put(item{agent: agent, at: at, body: body})
+}
+
+func (s *Server) put(it item) {
 	select {
-	case s.queue <- item{agent: agent, at: at, body: body}:
+	case s.queue <- it:
 	default:
 		s.dropped.Add(1)
 	}

@@ -23,7 +23,9 @@ const usage = `usage: garret <command>
   serve [--background]           run the recorder on 127.0.0.1:47600 (--background: Windows only, no window)
   stop                           stop a running recorder, cleanly if it can (Windows only)
   autostart on|off|status        start the recorder with Windows (Windows only)
-  install <agent> [--settings F] add the agent's hooks (agents: claude-code)
+  install <agent> [--settings F] [--telemetry]
+                                 add the agent's hooks (agents: claude-code); --telemetry also
+                                 sends its usage (model, tokens, cost) to the recorder
   uninstall <agent> [--settings F]
   status [--settings F]          recorder state, hooks, event counts
   today [--date YYYY-MM-DD]      text summary of a day
@@ -133,6 +135,7 @@ func cmdServe(args []string) error {
 func cmdInstall(args []string, install bool) error {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	settings := fs.String("settings", "", "settings file (default ~/.claude/settings.json)")
+	telemetry := fs.Bool("telemetry", false, "install: also send the agent's usage (model, tokens, cost) to the recorder")
 	name, err := parseMixed(fs, args)
 	if err != nil {
 		return err
@@ -148,6 +151,7 @@ func cmdInstall(args []string, install bool) error {
 	opts := adapter.InstallOpts{
 		SettingsPath: *settings,
 		BinaryPath:   exe,
+		Telemetry:    *telemetry,
 		Out:          func(f string, a ...any) { fmt.Printf(f+"\n", a...) },
 	}
 	if install {
@@ -180,9 +184,12 @@ func cmdStatus(args []string) error {
 		default:
 			fmt.Printf("hooks %s: not installed (%s)\n", n, is.Detail)
 		}
+		if err == nil {
+			fmt.Printf("usage telemetry %s: %s\n", n, onOff(is.Telemetry))
+		}
 	}
 	if lerr == nil {
-		fmt.Printf("events: %d raw, %d normalised\nlast event: %s\ndropped: %d\n", ls.Raw, ls.Events, orNone(ls.LastEvent), ls.Dropped)
+		fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: %d\n", ls.Raw, ls.Events, orNone(ls.LastEvent), orNever(ls.LastTelemetry), ls.Dropped)
 		return nil
 	}
 	st, err := openStore()
@@ -194,7 +201,7 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("events: %d raw, %d normalised\nlast event: %s\ndropped: unknown (recorder not running)\n", t.Raw, t.Events, orNone(t.LastEvent))
+	fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: unknown (recorder not running)\n", t.Raw, t.Events, orNone(t.LastEvent), orNever(t.LastTelemetry))
 	return nil
 }
 
@@ -203,6 +210,20 @@ func orNone(s string) string {
 		return "none"
 	}
 	return s
+}
+
+func orNever(s string) string {
+	if s == "" {
+		return "never"
+	}
+	return s
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
 
 func cmdToday(args []string) error {
