@@ -94,7 +94,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .nav svg { flex: none; }
 .brand { display: flex; gap: 6px; align-items: center; padding: 0 8px 12px; font-weight: 500; font-size: 15px; }
 .brand img { display: block; flex: none; }
-.main { padding: 14px 16px 32px; min-width: 0; max-width: 1000px; width: 100%; }
+.main { padding: 14px 16px 32px; min-width: 0; max-width: 1440px; width: 100%; }
 .topline { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 #dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); margin-right: 6px; }
 #dot.on { background: var(--live); }
@@ -183,6 +183,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .card .nowrow { margin-top: 6px; }
 .erow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; margin-bottom: 4px; border: 0.5px solid var(--border); border-radius: var(--radius); color: var(--text-primary); text-decoration: none; }
 .erow:hover { background: var(--bg-neutral); }
+.erow-more { padding: 2px 12px; }
 .erow .mu { margin-left: auto; }
 .mrow .bar { margin: 4px 0 8px; }
 .mrow:last-of-type .bar { margin-bottom: 4px; }

@@ -34,6 +34,8 @@
       const evs = s.events;
       const domains = new Set(evs.map((e) => e.domain).filter(Boolean));
       const last = evs.length ? evs[0] : null;
+      // The newest tool call; a session with none (Cowork) shows its newest file change.
+      const action = evs.find((e) => TOOL_KINDS.has(e.kind) && !(e.kind === "subagent" && !e.tool_name)) || evs.find((e) => e.kind === "file_change");
       return {
         s,
         cowork: cowork.has(s.id),
@@ -41,6 +43,8 @@
         tools: evs.filter((e) => TOOL_KINDS.has(e.kind) && !(e.kind === "subagent" && !e.tool_name)).length,
         sites: domains.size,
         last,
+        action,
+        changes: evs.filter((e) => e.kind === "file_change").length,
         active: !!last && last.kind !== "session_end" && now - Date.parse(last.ts) < ACTIVE_MS,
       };
     });
@@ -207,9 +211,12 @@
     return box;
   }
 
+  // The word before the target: the tool's name for built-in tools ("Edit", "Bash").
+  // An MCP call's target already reads "server/tool", and a subagent's "type: task".
   function verb(ev) {
-    if (ev.tool_name) return ev.tool_name + " ";
-    return { file_change: "changed ", cowork_session: "Cowork " }[ev.kind] || "";
+    if (ev.kind === "file_change") return "changed ";
+    if (ev.kind === "mcp_call" || ev.kind === "subagent" || !ev.tool_name) return "";
+    return ev.tool_name + " ";
   }
 
   function activeCard(x, now) {
@@ -225,9 +232,10 @@
       if (bar) card.append(bar);
     }
     if ((s.subagents || []).length) card.append(subagentRows(s.subagents, now));
-    if (x.last) {
+    if (x.action) {
       const n = el("div", "row nowrow");
-      n.append(el("span", "mono tr now-text", "Now: " + verb(x.last) + G.target(x.last)), el("span", "mu", x.tools + " tools · " + x.sites + " sites"));
+      const facts = x.cowork ? x.changes + " file changes" : x.tools + " tools · " + x.sites + " sites";
+      n.append(el("span", "mono tr now-text", "Now: " + verb(x.action) + G.target(x.action)), el("span", "mu", facts));
       card.append(n);
     }
     return card;
@@ -250,14 +258,23 @@
     $("earlierBox").hidden = !rest.length;
     const box = $("earlier");
     box.replaceChildren();
-    for (const x of rest) {
+    // Sessions that were opened and closed without doing anything go into one muted line.
+    const busy = (x) => x.tools > 0 || x.changes > 0 || (x.s.subagents || []).length > 0 || (x.s.usage && x.s.usage.requests > 0);
+    const empty = rest.filter((x) => !busy(x));
+    for (const x of rest.filter(busy)) {
       const s = x.s;
       const a = el("a", "erow");
       a.href = "#session/" + encodeURIComponent(s.id);
       const cost = s.usage && s.usage.requests > 0 ? G.money(s.usage.cost_usd) : "";
-      const parts = [G.hhmm(s.start) + "–" + G.hhmm(s.end), cost, x.tools + " tool calls", (s.subagents || []).length + " subagents"];
+      const subs = (s.subagents || []).length;
+      const parts = [G.hhmm(s.start) + "–" + G.hhmm(s.end), cost, x.tools + " tool calls", subs ? subs + (subs === 1 ? " subagent" : " subagents") : ""];
       a.append(el("b", "fold", G.folder(s.cwd)), ...sessionBadges(x), el("span", "mu num", parts.filter(Boolean).join(" · ")));
       box.append(a);
+    }
+    if (empty.length) {
+      const more = el("a", "mu erow-more", "+" + empty.length + (empty.length === 1 ? " session" : " sessions") + " with no activity");
+      more.href = "#sessions";
+      box.append(more);
     }
   }
 
