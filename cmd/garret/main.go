@@ -15,6 +15,7 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/loopback"
 	"github.com/Jose-Maria-Martins/Garret/internal/server"
+	"github.com/Jose-Maria-Martins/Garret/internal/sources"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
 )
@@ -178,23 +179,21 @@ func cmdStatus(args []string) error {
 		fmt.Printf("recorder: not running\n")
 	}
 	fmt.Println(autostartLine())
-	for _, n := range adapter.Names() {
-		a, _ := adapter.Get(n)
-		is, err := a.Status(adapter.InstallOpts{SettingsPath: *settings})
+	for _, h := range sources.Hooks(*settings) {
 		switch {
-		case err != nil:
-			fmt.Printf("hooks %s: error: %v\n", n, err)
-		case is.Installed:
-			fmt.Printf("hooks %s: installed (%s)\n", n, is.Detail)
+		case h.Error != "":
+			fmt.Printf("hooks %s: error: %s\n", h.Agent, h.Error)
+		case h.Installed:
+			fmt.Printf("hooks %s: installed (%s)\n", h.Agent, h.Detail)
 		default:
-			fmt.Printf("hooks %s: not installed (%s)\n", n, is.Detail)
+			fmt.Printf("hooks %s: not installed (%s)\n", h.Agent, h.Detail)
 		}
-		if err == nil {
-			fmt.Printf("usage telemetry %s: %s\n", n, onOff(is.Telemetry))
+		if h.Error == "" {
+			fmt.Printf("usage telemetry %s: %s\n", h.Agent, onOff(h.Telemetry))
 		}
 	}
 	if lerr == nil {
-		fmt.Println(coworkLine(ls.CoworkSessions, ls.LastCowork, cowork.Find(cowork.Patterns)))
+		fmt.Println(sources.CoworkLine(ls.CoworkSessions, ls.LastCowork, cowork.Find(cowork.Patterns)))
 		fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: %d\n", ls.Raw, ls.Events, orNone(ls.LastEvent), orNever(ls.LastTelemetry), ls.Dropped)
 		fmt.Println(dataLine())
 		return nil
@@ -208,22 +207,10 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(coworkLine(t.CoworkSessions, t.LastCowork, cowork.Find(cowork.Patterns)))
+	fmt.Println(sources.CoworkLine(t.CoworkSessions, t.LastCowork, cowork.Find(cowork.Patterns)))
 	fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: unknown (recorder not running)\n", t.Raw, t.Events, orNone(t.LastEvent), orNever(t.LastTelemetry))
 	fmt.Println(dataLine())
 	return nil
-}
-
-// coworkLine says how many Cowork sessions were recorded. Without any, it tells whether
-// the app's session file exists at all.
-func coworkLine(n int, last string, files []string) string {
-	switch {
-	case n > 0:
-		return fmt.Sprintf("cowork: %d sessions seen, last %s", n, last)
-	case len(files) == 0:
-		return "cowork: none (session file not found)"
-	}
-	return "cowork: no sessions seen"
 }
 
 func orNone(s string) string {

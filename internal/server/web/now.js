@@ -131,26 +131,19 @@
 
   // ---- drawing ----
 
-  function badge(text, cls) {
-    return el("span", "pill" + (cls ? " " + cls : ""), text);
-  }
-
-  function modelBadge(id) {
-    const b = el("span", "pill");
-    b.append(el("i", "fam fam-" + G.family(id)), document.createTextNode(G.modelShort(id)));
-    return b;
-  }
-
-  function surfaceName(x) {
-    if (x.cowork) return "Cowork";
-    return { "code-tab": "Code tab", cli: "CLI" }[x.s.surface] || "Claude Code";
-  }
-
   function sessionBadges(x) {
-    const box = el("div", "badges");
-    box.append(badge(surfaceName(x)));
-    if (!x.cowork && x.s.model) box.append(modelBadge(x.s.model));
-    return box;
+    const bs = [G.surfaceBadge(x.s.surface, x.cowork)];
+    if (x.cowork) bs.push(el("span", "bd", "model not reported"));
+    else if (x.s.model) bs.push(G.modelBadge(x.s.model));
+    return bs;
+  }
+
+  function folderHead(x) {
+    const left = el("div", "left");
+    left.append(G.icon("folder", 16), el("b", "fold tr", G.folder(x.s.cwd)));
+    left.append(...sessionBadges(x));
+    if (!G.pres && G.title(x.s)) left.append(el("span", "mu tr", G.title(x.s)));
+    return left;
   }
 
   function renderMetrics(d) {
@@ -164,51 +157,43 @@
     const tiles = [
       ["Sessions today", String(state.day.sessions.length), d.items.filter((x) => x.active).length + " active now"],
       ["Subagents", String(d.runs.length), top.length ? top.map((t) => t[0] + " " + t[1]).join(", ") : "none today"],
-      ["Cost at API prices", hasUsage ? G.money(u.cost_usd) : "–", hasUsage ? u.requests + " requests" : "no telemetry"],
-      ["Tool calls", String(d.tools), "active " + G.dur(d.activeMs)],
+      ["Cost (API prices)", hasUsage ? G.money(u.cost_usd) : "–", hasUsage ? u.requests + " requests" : "no telemetry"],
+      ["Tool calls", String(d.tools), G.dur(d.activeMs) + " active"],
     ];
     for (const [label, big, muted] of tiles) {
       const t = el("div", "tile");
-      t.append(el("span", "lb", label), el("b", "num", big), el("span", "mu", muted));
+      t.append(el("span", "lb", label), el("b", "", big), el("span", "mu", muted));
       box.append(t);
     }
   }
 
-  function shareBar(models) {
+  // A bar of model shares with its legend text on the right.
+  function shareRow(models) {
     const total = models.reduce((n, m) => n + m.cost_usd, 0);
     if (!models.length || total <= 0) return null;
-    const wrap = el("div", "share");
-    const bar = el("div", "bar");
-    const legend = el("div", "legend mu");
+    const row = el("div", "row share");
+    const bar = el("div", "bar grow");
+    const parts = [];
     for (const m of models) {
       const pct = (m.cost_usd / total) * 100;
       const seg = el("span", "fam-" + G.family(m.model));
       seg.style.width = pct + "%";
       bar.append(seg);
-      const item = el("span", "leg");
-      item.append(el("i", "fam fam-" + G.family(m.model)), document.createTextNode(G.modelShort(m.model) + " " + Math.round(pct) + "%"));
-      legend.append(item);
+      parts.push(G.modelShort(m.model).split(" ")[0] + " " + Math.round(pct) + "%");
     }
-    wrap.append(bar, legend);
-    return wrap;
-  }
-
-  function check() {
-    const s = G.svg("svg", { viewBox: "0 0 12 12", width: "12", height: "12", "aria-hidden": "true", class: "check" });
-    s.append(G.svg("path", { d: "M2.5 6.5l2.5 2.5 4.5-5.5", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" }));
-    return s;
+    row.append(bar, el("span", "mu", parts.join(" · ")));
+    return row;
   }
 
   function subagentRow(r, now) {
     const row = el("div", "sub");
-    const mark = el("span", "mark-cell");
-    mark.append(r.running ? el("i", "pulse") : check());
-    const name = el("span", "ellipsis");
-    name.append(el("span", "mono", r.type));
-    if (r.description && !G.pres) name.append(el("span", "mu", "  " + r.description));
+    const name = el("span", "tr");
+    name.append(r.type);
+    if (r.description && !G.pres) name.append(el("span", "mu", " · " + r.description));
     const t0 = Date.parse(r.start);
-    const text = r.running ? "running " + G.dur(now - t0) : G.dur(Date.parse(r.end) - t0, true);
-    row.append(mark, name, el("span", "mu", r.model ? G.modelShort(r.model) : ""), el("span", "mu num", text));
+    const text = r.running ? "running " + G.dur(now - t0) : "done";
+    const model = r.model ? G.modelBadge(r.model, text, !r.running) : el("span", "bd", text);
+    row.append(G.icon("corner", 14), name, model);
     return row;
   }
 
@@ -222,30 +207,27 @@
     return box;
   }
 
+  function verb(ev) {
+    if (ev.tool_name) return ev.tool_name + " ";
+    return { file_change: "changed ", cowork_session: "Cowork " }[ev.kind] || "";
+  }
+
   function activeCard(x, now) {
     const s = x.s;
     const card = el("div", "card");
     const head = el("div", "row");
-    const left = el("div", "head-left");
-    left.append(el("b", "mono folder", G.folder(s.cwd)));
-    const title = G.title(s);
-    if (title) left.append(el("span", "mu ellipsis", title));
-    head.append(left, sessionBadges(x));
-    card.append(head);
-
-    const facts = ["started " + G.hhmm(s.start), G.dur(Date.parse(s.end) - Date.parse(s.start))];
+    const facts = [G.dur(Date.parse(s.end) - Date.parse(s.start))];
     if (s.usage && s.usage.requests > 0) facts.push(G.money(s.usage.cost_usd));
-    facts.push(x.tools + " tool calls", x.sites + " sites");
-    card.append(el("div", "mu facts", facts.join(", ")));
-
+    head.append(folderHead(x), el("span", "mono", facts.join(" · ")));
+    card.append(head);
     if (s.usage) {
-      const bar = shareBar(s.usage.models);
+      const bar = shareRow(s.usage.models);
       if (bar) card.append(bar);
     }
     if ((s.subagents || []).length) card.append(subagentRows(s.subagents, now));
     if (x.last) {
-      const n = el("div", "nowline");
-      n.append(el("span", "mu", "Now:"), G.chip(x.last.kind), el("span", "mono ellipsis", G.target(x.last)), el("span", "mu", G.ago(x.last.ts)));
+      const n = el("div", "row nowrow");
+      n.append(el("span", "mono tr now-text", "Now: " + verb(x.last) + G.target(x.last)), el("span", "mu", x.tools + " tools · " + x.sites + " sites"));
       card.append(n);
     }
     return card;
@@ -271,10 +253,10 @@
     for (const x of rest) {
       const s = x.s;
       const a = el("a", "erow");
-      a.href = "#timeline";
+      a.href = "#session/" + encodeURIComponent(s.id);
       const cost = s.usage && s.usage.requests > 0 ? G.money(s.usage.cost_usd) : "";
       const parts = [G.hhmm(s.start) + "–" + G.hhmm(s.end), cost, x.tools + " tool calls", (s.subagents || []).length + " subagents"];
-      a.append(el("b", "mono folder", G.folder(s.cwd)), sessionBadges(x), el("span", "mu num", parts.filter(Boolean).join(", ")));
+      a.append(el("b", "fold", G.folder(s.cwd)), ...sessionBadges(x), el("span", "mu num", parts.filter(Boolean).join(" · ")));
       box.append(a);
     }
   }
@@ -288,68 +270,67 @@
       return;
     }
     const total = u.models.reduce((n, m) => n + m.cost_usd, 0);
+    const t = { input: 0, out: 0, read: 0, make: 0 };
     for (const m of u.models) {
       const row = el("div", "mrow");
       const top = el("div", "row");
-      top.append(el("span", "", G.modelShort(m.model) || "unknown"), el("span", "mono num", G.money(m.cost_usd)));
-      const bar = el("div", "bar thin");
+      top.append(el("span", "", G.modelShort(m.model) || "unknown"), el("span", "mono", G.money(m.cost_usd)));
+      const bar = el("div", "bar");
       const seg = el("span", "fam-" + G.family(m.model));
       seg.style.width = (total > 0 ? (m.cost_usd / total) * 100 : 0) + "%";
       bar.append(seg);
-      const cacheDen = m.input_tokens + m.cache_read_tokens + m.cache_creation_tokens;
-      const hit = cacheDen > 0 ? Math.round((m.cache_read_tokens / cacheDen) * 100) : 0;
-      row.append(top, bar, el("div", "mu num", "in " + G.kfmt(m.input_tokens) + ", out " + G.kfmt(m.output_tokens) + ", cache hit " + hit + "%, " + m.requests + " requests"));
+      row.append(top, bar);
       box.append(row);
+      t.input += m.input_tokens; t.out += m.output_tokens; t.read += m.cache_read_tokens; t.make += m.cache_creation_tokens;
     }
+    const den = t.input + t.read + t.make;
+    const hit = den > 0 ? Math.round((t.read / den) * 100) : 0;
+    box.append(el("span", "mu", G.kfmt(t.input + t.out + t.read + t.make) + " tokens · cache hit " + hit + "%"));
   }
 
   function renderAgents(d) {
     const box = $("agents");
     box.replaceChildren();
-    const counts = { "Code tab": 0, "CLI": 0, "Claude Code, no telemetry": 0, Cowork: 0 };
+    const counts = [["Code tab", "terminal", 0], ["CLI", "terminal", 0], ["Claude Code, no telemetry", "terminal", 0], ["Cowork", "briefcase", 0]];
     for (const x of d.items) {
-      if (x.cowork) counts.Cowork++;
-      else if (x.s.surface === "code-tab") counts["Code tab"]++;
-      else if (x.s.surface === "cli") counts["CLI"]++;
-      else counts["Claude Code, no telemetry"]++;
+      if (x.cowork) counts[3][2]++;
+      else if (x.s.surface === "code-tab") counts[0][2]++;
+      else if (x.s.surface === "cli") counts[1][2]++;
+      else counts[2][2]++;
     }
-    for (const name in counts) {
-      if (!counts[name]) continue;
+    for (const [name, icon, n] of counts) {
+      if (!n) continue;
       const row = el("div", "row line");
-      row.append(el("span", "", name), el("span", "mono num", String(counts[name])));
+      const left = el("span", "left");
+      left.append(G.icon(icon, 14), name);
+      row.append(left, el("span", "mono", String(n)));
       box.append(row);
     }
     const types = new Map();
-    for (const r of d.runs) {
-      const t = types.get(r.type) || { n: 0, models: new Map() };
-      t.n++;
-      if (r.model) t.models.set(r.model, (t.models.get(r.model) || 0) + 1);
-      types.set(r.type, t);
-    }
+    for (const r of d.runs) types.set(r.type, (types.get(r.type) || 0) + 1);
     if (types.size) {
-      box.append(el("div", "lb sub-head", "Subagents"));
-      for (const [type, t] of [...types].sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))) {
-        const model = [...t.models].sort((a, b) => b[1] - a[1])[0];
-        const row = el("div", "row line");
-        const left = el("span", "ellipsis");
-        left.append(el("span", "mono", type), el("span", "mu", model ? "  " + G.modelShort(model[0]) : ""));
-        row.append(left, el("span", "mono num", String(t.n)));
-        box.append(row);
-      }
+      const sorted = [...types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+      const row = el("div", "row line subhead");
+      row.append(el("span", "lb", "Subagents"), el("span", "mu tr", sorted.map(([t, n]) => t + " " + n).join(" · ")));
+      box.append(row);
     }
   }
 
   function renderLive() {
     const box = $("liveList");
     box.replaceChildren();
+    const folders = new Map();
+    if (state.day) for (const s of state.day.sessions) folders.set(s.id, G.folder(s.cwd));
     for (const r of state.live) {
-      const row = el("div", "frow");
-      row.append(el("span", "mu num", G.clock(r.ts)), G.chip(r.kind), el("span", "mono ellipsis", G.target(r)));
-      row.title = G.target(r);
+      const row = el("div", "fr");
+      const f = folders.get(r.session_id);
+      const text = (f ? f + " · " : "") + G.target(r);
+      row.append(el("span", "t", G.clock(r.ts)), G.chip(r.kind), el("span", "tr", text));
+      row.title = text;
       if (state.fresh.has(r.id)) {
-        row.classList.add("new");
+        row.classList.add("nw");
         // Two frames later the class goes, and the background fades out.
-        requestAnimationFrame(() => requestAnimationFrame(() => row.classList.remove("new")));
+        requestAnimationFrame(() => requestAnimationFrame(() => row.classList.remove("nw")));
       }
       box.append(row);
     }

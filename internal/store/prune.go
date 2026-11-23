@@ -38,13 +38,13 @@ func OpenReadOnly(dir string) (*Store, error) {
 
 // DataInfo is how much disk the database uses and how far back it reaches.
 type DataInfo struct {
-	DBBytes  int64
-	WALBytes int64 // the write-ahead log, garret.db-wal
-	SHMBytes int64 // the shared-memory index of the log, garret.db-shm
+	DBBytes  int64 `json:"db_bytes"`
+	WALBytes int64 `json:"wal_bytes"` // the write-ahead log, garret.db-wal
+	SHMBytes int64 `json:"shm_bytes"` // the shared-memory index of the log, garret.db-shm
 	// FullSince is the time of the oldest raw row, and EventsSince of the oldest event (or "").
 	// Every raw row is still a full payload, because nothing slims them yet.
-	FullSince   string
-	EventsSince string
+	FullSince   string `json:"full_since"`
+	EventsSince string `json:"events_since"`
 }
 
 // DataInfo reads file sizes and the oldest dates. It writes nothing.
@@ -74,28 +74,31 @@ func fileSize(path string) int64 {
 
 // Tier is a number of rows and the bytes of their content.
 type Tier struct {
-	Rows  int64
-	Bytes int64
+	Rows  int64 `json:"rows"`
+	Bytes int64 `json:"bytes"`
 }
 
 // PrunePlan is what pruning would do as of one moment. Bytes are content bytes (text
 // lengths, 8 for every number), not pages, so they are an estimate of the space freed.
 type PrunePlan struct {
-	FullCutoff time.Time // rows received before this are no longer full
-	KeepCutoff time.Time // rows before this are rolled up and deleted
+	FullCutoff time.Time `json:"full_cutoff"` // rows received before this are no longer full
+	KeepCutoff time.Time `json:"keep_cutoff"` // rows before this are rolled up and deleted
 
 	// Slim: claude-code raw rows between the two cutoffs. Bytes are what replacing their
 	// bulky fields would remove.
-	Slim Tier
+	Slim Tier `json:"slim"`
 	// Telemetry: telemetry rows between the two cutoffs.
-	Telemetry Tier
+	Telemetry Tier `json:"telemetry"`
 	// Older than the keep cutoff: deleted after a daily row is kept for each day.
-	Raw, Events, OldTelemetry, APIRequests Tier
-	Days                                   int // days that would get a daily row
+	Raw          Tier `json:"raw"`
+	Events       Tier `json:"events"`
+	OldTelemetry Tier `json:"old_telemetry"`
+	APIRequests  Tier `json:"api_requests"`
+	Days         int  `json:"days"` // days that would get a daily row
 
-	Freed    int64 // estimated bytes freed inside the file
-	DBBefore int64 // database size in use now, in bytes
-	DBAfter  int64 // estimate after a vacuum
+	Freed    int64 `json:"freed"`     // estimated bytes freed inside the file
+	DBBefore int64 `json:"db_before"` // database size in use now, in bytes
+	DBAfter  int64 `json:"db_after"`  // estimate after a vacuum
 }
 
 // Rows of these agents are small and carry no content, so they are never slimmed.

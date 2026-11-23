@@ -222,6 +222,8 @@ type Totals struct {
 	Raw       int64  `json:"raw_events"`
 	Events    int64  `json:"events"`
 	LastEvent string `json:"last_event"`
+	// FirstEvent is the time of the oldest event, or "".
+	FirstEvent string `json:"first_event"`
 	// LastTelemetry is when the last telemetry record arrived, or "".
 	LastTelemetry string `json:"last_telemetry"`
 	// CoworkSessions is the number of distinct Cowork sessions recorded, and LastCowork the
@@ -244,6 +246,11 @@ func (s *Store) Totals() (Totals, error) {
 		return t, err
 	}
 	t.LastEvent = last.String
+	var first sql.NullString
+	if err := s.db.QueryRow(`SELECT MIN(ts) FROM events`).Scan(&first); err != nil {
+		return t, err
+	}
+	t.FirstEvent = first.String
 	var lastTel sql.NullString
 	if err := s.db.QueryRow(`SELECT MAX(received_at) FROM telemetry`).Scan(&lastTel); err != nil {
 		return t, err
@@ -371,6 +378,11 @@ func (s *Store) InventoryFor(session string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.resolveInventory(rawID)
+}
+
+// resolveInventory returns the payload of an inventory raw row, following a same_as link.
+func (s *Store) resolveInventory(rawID int64) (string, error) {
 	r, err := s.GetRaw(rawID)
 	if err != nil {
 		return "", err

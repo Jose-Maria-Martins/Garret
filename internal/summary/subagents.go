@@ -140,9 +140,11 @@ func surfaceOf(rows []store.UsageRow) string {
 func addMeta(s *Session, meta store.SessionMeta, usage []store.UsageRow) {
 	s.Title = meta.Title
 	s.Surface = surfaceOf(usage)
-	s.Model = meta.Model
+	// Telemetry first: a subagent's SessionStart can report the subagent's model under
+	// the parent's session id, so the hook's model is only the fallback.
+	s.Model = topModel(usage, "")
 	if s.Model == "" {
-		s.Model = topModel(usage, "")
+		s.Model = meta.Model
 	}
 	for i := range s.Subagents {
 		m := ""

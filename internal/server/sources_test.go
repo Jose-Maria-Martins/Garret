@@ -224,10 +224,11 @@ func quote(s string) string {
 func TestDashboardHasStatusDotChangedFilesAndInstalled(t *testing.T) {
 	s, _ := newTest(t)
 	for path, wants := range map[string][]string{
-		"/":            {`id="dot"`, `id="recText"`, "Files changed by commands"},
-		"/common.js":   {"/api/status", "setInterval(pollStatus, 10000)"},
-		"/timeline.js": {"files_changed", "installed("},
-		"/style.css":   {"#dot.on"},
+		"/":          {`id="dot"`, `id="recText"`},
+		"/common.js": {"/api/status", "setInterval(pollStatus, 10000)"},
+		"/files.js":  {"Changed by commands"},
+		"/data.js":   {"installed"},
+		"/style.css": {"#dot.on"},
 	} {
 		body := get(s, path).Body.String()
 		for _, w := range wants {

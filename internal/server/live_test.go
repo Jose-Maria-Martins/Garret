@@ -285,7 +285,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 
 func TestScriptsAreServedAsJavaScript(t *testing.T) {
 	s, _ := newTest(t)
-	for _, name := range []string{"/common.js", "/now.js", "/timeline.js"} {
+	for _, name := range []string{"/common.js", "/now.js", "/sessions.js", "/session.js", "/models.js", "/agents.js", "/timeline.js", "/sites.js", "/files.js", "/data.js"} {
 		rec := get(s, name)
 		if rec.Code != 200 {
 			t.Errorf("%s = %d", name, rec.Code)
@@ -297,6 +297,12 @@ func TestScriptsAreServedAsJavaScript(t *testing.T) {
 	}
 	if ct := get(s, "/style.css").Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
 		t.Errorf("style.css Content-Type = %q", ct)
+	}
+	for _, name := range []string{"/logo.svg", "/favicon.svg"} {
+		rec := get(s, name)
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" {
+			t.Errorf("%s = %d, Content-Type %q", name, rec.Code, rec.Header().Get("Content-Type"))
+		}
 	}
 	if rec := get(s, "/app.js"); rec.Code != 404 {
 		t.Errorf("the old app.js is still served: %d", rec.Code)

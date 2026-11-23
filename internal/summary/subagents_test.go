@@ -242,8 +242,10 @@ func TestSessionSurfaceModelAndSubagentModels(t *testing.T) {
 		}
 	}
 	hook(`{"hook_event_name":"SessionStart","session_id":"tab","model":"claude-sonnet-5-5","session_title":"Fix the thing"}`)
+	// "bare" has no telemetry, so its hook model is the fallback.
+	hook(`{"hook_event_name":"SessionStart","session_id":"bare","model":"claude-haiku-5-5"}`)
 	recs := []telemetry.Record{
-		// "tab": a hook model wins over telemetry; the main loop was Opus.
+		// "tab": telemetry's main-loop model (Opus) wins over the hook model.
 		usageRec(at, "t1", "tab", "claude-code-desktop", "", "claude-opus-5-5", 5),
 		usageRec(at, "t2", "tab", "claude-code-desktop", "implementer", "claude-sonnet-5-5", 2),
 		usageRec(at, "t3", "tab", "claude-code-desktop", "implementer", "claude-haiku-5-5", 1),
@@ -274,7 +276,7 @@ func TestSessionSurfaceModelAndSubagentModels(t *testing.T) {
 		return m
 	}
 	tab := by["tab"]
-	if tab.Title != "Fix the thing" || tab.Surface != "code-tab" || tab.Model != "claude-sonnet-5-5" {
+	if tab.Title != "Fix the thing" || tab.Surface != "code-tab" || tab.Model != "claude-opus-5-5" {
 		t.Errorf("tab = %q %q %q", tab.Title, tab.Surface, tab.Model)
 	}
 	// implementer: its own rows (Sonnet costs most); helper and none: "custom" (Haiku).
@@ -292,7 +294,7 @@ func TestSessionSurfaceModelAndSubagentModels(t *testing.T) {
 		t.Errorf("plain = %q %q", p.Surface, p.Model)
 	}
 	bare := by["bare"]
-	if bare.Surface != "" || bare.Model != "" || bare.Usage != nil {
+	if bare.Surface != "" || bare.Model != "claude-haiku-5-5" || bare.Usage != nil {
 		t.Errorf("bare = %q %q %v", bare.Surface, bare.Model, bare.Usage)
 	}
 	if got := models(bare); !reflect.DeepEqual(got, []string{"", "", ""}) {

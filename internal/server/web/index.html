@@ -4,30 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Garret</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/common.js" defer></script>
 <script src="/now.js" defer></script>
+<script src="/sessions.js" defer></script>
+<script src="/session.js" defer></script>
+<script src="/models.js" defer></script>
+<script src="/agents.js" defer></script>
 <script src="/timeline.js" defer></script>
+<script src="/sites.js" defer></script>
+<script src="/files.js" defer></script>
+<script src="/data.js" defer></script>
 </head>
 <body>
 <div class="shell">
   <nav class="nav" aria-label="Main">
-    <div class="brand"><span class="mark" aria-hidden="true"></span>Garret</div>
-    <a href="#now" id="nav-now">Now</a>
-    <a href="#timeline" id="nav-timeline">Timeline</a>
+    <div class="brand"><img src="/logo.svg" alt="" width="24" height="24">Garret</div>
+    <a href="#now" id="nav-now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8l4-16l3 8h4"/></svg><span>Now</span></a>
+    <a href="#sessions" id="nav-sessions"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h8M13 9h5M13 15h8M13 19h5"/><rect x="3" y="4" width="6" height="6" rx="1"/><rect x="3" y="14" width="6" height="6" rx="1"/></svg><span>Sessions</span></a>
+    <a href="#models" id="nav-models"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M9 9h6v6H9zM3 10h2M3 14h2M10 3v2M14 3v2M21 10h-2M21 14h-2M14 21v-2M10 21v-2"/></svg><span>Models</span></a>
+    <a href="#agents" id="nav-agents"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="13" rx="2"/><path d="M12 7V4M9 13h.01M15 13h.01M9.5 16.5h5M3 12v3M21 12v3"/></svg><span>Agents</span></a>
+    <a href="#timeline" id="nav-timeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l6-8l5 4l5-8"/><circle cx="4" cy="18" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15" cy="14" r="1"/><circle cx="20" cy="6" r="1"/></svg><span>Timeline</span></a>
+    <a href="#sites" id="nav-sites"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg><span>Sites</span></a>
+    <a href="#files" id="nav-files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/></svg><span>Files</span></a>
+    <a href="#data" id="nav-data"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6a8 3 0 0 0 16 0V6M4 12v6a8 3 0 0 0 16 0v-6"/></svg><span>Data</span></a>
   </nav>
   <div class="main">
     <div class="topline">
-      <div id="rec" title="Is the recorder answering?"><i id="dot"></i> <b id="recLabel">Recording</b> <span id="recText" class="mu">checking...</span></div>
+      <div id="rec" title="Is the recorder answering?"><i id="dot"></i><span id="recLabel">Recording</span> <span id="recText" class="mu">checking...</span></div>
       <label class="pres"><input type="checkbox" id="pres"> Presentation mode</label>
     </div>
 
     <section id="view-now" hidden aria-label="Now">
       <p id="nowMsg" class="mu" role="status"></p>
-      <p id="nowEmpty" class="empty-page" hidden>No events yet. Run a Claude Code session and it appears here live.</p>
+      <p id="nowEmpty" class="empty" hidden>No events yet. Run a Claude Code session and it appears here live.</p>
       <div id="nowBody">
         <div id="metrics" class="tiles"></div>
-        <h2 class="h">Active now</h2>
+        <h2 class="h">Active sessions <span class="mu">newest first</span></h2>
         <div id="active"></div>
         <div id="earlierBox" hidden>
           <h2 class="h">Earlier today</h2>
@@ -37,31 +51,19 @@
           <section class="card"><h2 class="h first">Models today</h2><div id="models"></div></section>
           <section class="card"><h2 class="h first">Agents today</h2><div id="agents"></div></section>
         </div>
-        <h2 class="h">Live <a class="mu link" href="#timeline">Full timeline</a></h2>
+        <h2 class="h">Live <a class="link" href="#timeline">Full timeline</a></h2>
         <div id="liveList"></div>
       </div>
     </section>
 
-    <section id="view-timeline" hidden aria-label="Timeline">
-      <div class="tlhead">
-        <h2 class="h first">Timeline</h2>
-        <label>Day <input type="date" id="date"></label>
-        <button type="button" id="today">Today</button>
-        <span id="msg" role="status"></span>
-      </div>
-      <section id="counts" aria-label="Counts"></section>
-      <p id="usage" class="usage" hidden></p>
-      <section>
-        <div id="timeline"></div>
-      </section>
-      <div class="lists">
-        <section><h2>Sites</h2><ul id="domains"></ul></section>
-        <section><h2>Files written</h2><ul id="files"></ul></section>
-        <section><h2>Files changed by commands</h2><ul id="changed"></ul></section>
-        <section><h2>MCP servers and tools</h2><ul id="mcp"></ul></section>
-        <section id="coworkBox" hidden><h2>Cowork (file changes per session)</h2><ul id="cowork"></ul></section>
-      </div>
-    </section>
+    <section id="view-sessions" hidden aria-label="Sessions"></section>
+    <section id="view-session" hidden aria-label="Session"></section>
+    <section id="view-models" hidden aria-label="Models"></section>
+    <section id="view-agents" hidden aria-label="Agents"></section>
+    <section id="view-timeline" hidden aria-label="Timeline"></section>
+    <section id="view-sites" hidden aria-label="Sites"></section>
+    <section id="view-files" hidden aria-label="Files"></section>
+    <section id="view-data" hidden aria-label="Data"></section>
   </div>
 </div>
 </body>

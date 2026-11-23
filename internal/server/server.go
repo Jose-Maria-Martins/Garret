@@ -71,6 +71,9 @@ type Server struct {
 	// never watches it.
 	DataDir string
 
+	// SettingsPath is the agent settings file the Data page reads; empty means the default.
+	SettingsPath string
+
 	// OnListening, if set, is called by Run once the port is taken, before it serves.
 	OnListening func()
 
@@ -99,6 +102,7 @@ func init() {
 	// the browser running the page's scripts.
 	mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	mime.AddExtensionType(".css", "text/css; charset=utf-8")
+	mime.AddExtensionType(".svg", "image/svg+xml")
 }
 
 // StartWriter starts the single writer goroutine. Safe to call once.
@@ -203,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/day", s.handleDay)
 	mux.HandleFunc("GET /api/raw/{id}", s.handleRaw)
 	mux.HandleFunc("GET /api/live", s.handleLive)
+	s.routeAPI(mux)
 	web, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", http.FileServerFS(web))
 	guarded := s.guard(mux)
