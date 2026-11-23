@@ -55,9 +55,10 @@ There is no signed release yet. Windows Smart App Control blocks unsigned `.exe`
 | `garret install claude-code` | Adds the hooks to Claude Code's settings |
 | `garret install claude-code --telemetry` | Also turns on Claude Code's usage events, so Garret shows tokens and cost (see Tokens and cost) |
 | `garret uninstall claude-code` | Removes only the hooks and telemetry settings Garret added |
-| `garret status` | Shows if the recorder is running, if the hooks, usage telemetry and autostart are on, the event count and when the last usage event arrived |
+| `garret status` | Shows if the recorder is running, if the hooks, usage telemetry and autostart are on, the event count, when the last usage event arrived, and how much disk the data uses |
 | `garret today` | Prints a text summary of the day: sessions, sites, files written, files changed by commands, commands, MCP tools, and cost and tokens per model when usage was reported |
 | `garret rebuild` | Derives the readable events again from the raw ones |
+| `garret prune --dry-run` | Shows what pruning old data would free, without changing anything (`--full-days N`, default 30, and `--keep-days N`, default 365) |
 
 ## Tokens and cost
 

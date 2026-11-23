@@ -81,7 +81,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS api_requests_request ON api_requests(request_i
 
 // Store is the database handle.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 // Open creates the data folder and database if needed and returns a Store.
@@ -105,7 +106,7 @@ func Open(dir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, path: path}, nil
 }
 
 // Close closes the database.

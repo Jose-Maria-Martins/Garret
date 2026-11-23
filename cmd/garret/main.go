@@ -31,6 +31,8 @@ const usage = `usage: garret <command>
   status [--settings F]          recorder state, hooks, event counts
   today [--date YYYY-MM-DD]      text summary of a day
   rebuild                        derive the events table again from the raw events
+  prune --dry-run [--full-days N] [--keep-days N]
+                                 show what pruning old data would free (changes nothing)
 `
 
 func main() {
@@ -56,6 +58,8 @@ func main() {
 		err = cmdToday(os.Args[2:])
 	case "rebuild":
 		err = cmdRebuild()
+	case "prune":
+		err = cmdPrune(os.Args[2:])
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -192,6 +196,7 @@ func cmdStatus(args []string) error {
 	if lerr == nil {
 		fmt.Println(coworkLine(ls.CoworkSessions, ls.LastCowork, cowork.Find(cowork.Patterns)))
 		fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: %d\n", ls.Raw, ls.Events, orNone(ls.LastEvent), orNever(ls.LastTelemetry), ls.Dropped)
+		fmt.Println(dataLine())
 		return nil
 	}
 	st, err := openStore()
@@ -205,6 +210,7 @@ func cmdStatus(args []string) error {
 	}
 	fmt.Println(coworkLine(t.CoworkSessions, t.LastCowork, cowork.Find(cowork.Patterns)))
 	fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: unknown (recorder not running)\n", t.Raw, t.Events, orNone(t.LastEvent), orNever(t.LastTelemetry))
+	fmt.Println(dataLine())
 	return nil
 }
 

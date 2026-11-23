@@ -69,6 +69,17 @@ The `events` table has no `tool_use_id` column (the data model in the plan does 
 
 Both are created with `CREATE ... IF NOT EXISTS`, so an existing database gains them when it is opened. `Totals.LastTelemetry` (in `/api/status` and `garret status`) is the newest `telemetry.received_at`.
 
+## Storage and pruning
+
+Nothing is deleted today. The database grows with use (about 7 MB after 16 hours of heavy use, most of it the tool output kept inside `events_raw`). Two read-only tools show where it stands:
+
+- `garret status` ends with a `data:` line: size on disk, split into the database file, the write-ahead log (`garret.db-wal`, not `garret.log`) and its small index (`garret.db-shm`), then the date of the oldest raw row ("full payloads since", every raw row is still a full payload) and of the oldest event.
+- `garret prune --dry-run [--full-days N] [--keep-days N]` (defaults 30 and 365) prints what pruning would do as of now: how many raw rows and how many bytes slimming would remove, which telemetry would go, what is older than the keep window (raw rows, events, telemetry, model requests, and the days that would get a summary row), the total freed, and the database size before and after. `garret prune` without `--dry-run` changes nothing and exits with code 2.
+
+Both open the database read-only (`store.OpenReadOnly`), so they are safe while the recorder runs. When there is no write-ahead log the file is opened as immutable, so that no empty `-wal` or `-shm` file is created. The calculation is `Store.PrunePlan(now, fullDays, keepDays)`, a pure read. Sizes are content bytes (text lengths plus 8 per number), an estimate: the file itself only shrinks after a vacuum.
+
+The tiers it reports are a plan, not behaviour yet: full payloads for a time, then raw rows slimmed (tool output and big inputs of Write and Edit replaced by their length and a hash) with telemetry removed, then one summary row per day in place of old rows. Rows of `fs`, `cowork` and `inventory` are never slimmed, and an inventory row that a `same_as` link points to is never slimmed or deleted. The dry run already follows those rules.
+
 ## Dashboard and summary
 
 `GET /` serves the embedded page (plain HTML, CSS, JS; no build step). `GET /api/day?date=YYYY-MM-DD` returns the summary (default today, local time zone), `GET /api/raw/{id}` one raw payload, `GET /api/status` the counts used by `garret status`.
