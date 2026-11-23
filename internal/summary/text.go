@@ -3,6 +3,7 @@ package summary
 import (
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
@@ -34,6 +35,7 @@ func WriteText(w io.Writer, s DaySummary) {
 		}
 		fmt.Fprintf(w, "  %s  %s to %s  %d events  %s\n", id, clock(se.Start), clock(se.End), len(se.Events), se.Cwd)
 	}
+	writeCowork(w, s.Cowork)
 	list(w, "Top sites", s.Domains)
 	list(w, "Files written", s.FilesWritten)
 	list(w, "Files changed by commands", s.FilesChanged)
@@ -70,4 +72,19 @@ func clock(ts string) string {
 		return ts
 	}
 	return t.Local().Format("15:04:05")
+}
+
+// writeCowork prints the Cowork block. It is left out when no session was seen.
+func writeCowork(w io.Writer, items []Cowork) {
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nCowork\n")
+	for i, c := range items {
+		if i == listLimit {
+			fmt.Fprintf(w, "  ... and %d more\n", len(items)-listLimit)
+			break
+		}
+		fmt.Fprintf(w, "  %s  %d file changes  %s\n", c.ID, c.FileChanges, strings.Join(c.Folders, "; "))
+	}
 }

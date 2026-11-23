@@ -10,13 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Jose-Maria-Martins/Garret/internal/app"
+	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/watch"
 )
 
 func TestInternalSourcesCannotBePosted(t *testing.T) {
 	s, st := newTest(t)
-	for _, agent := range []string{"fs", "inventory"} {
+	for _, agent := range []string{"fs", "inventory", "cowork"} {
 		rec := post(s, "/hooks/"+agent, `{"root":"/p","path":"/p/forged.go"}`)
 		if rec.Code != 404 {
 			t.Errorf("POST /hooks/%s = %d, want 404", agent, rec.Code)
@@ -232,5 +234,97 @@ func TestDashboardHasStatusDotChangedFilesAndInstalled(t *testing.T) {
 				t.Errorf("%s lacks %q", path, w)
 			}
 		}
+	}
+}
+
+func TestCoworkSessionsAreRecordedWatchedAndNotRepeatedAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "u1", "u2", "remote-session-spaces.json")
+	spaces := func(entries ...string) {
+		writeFile(t, file, `{"entries":[`+strings.Join(entries, ",")+`]}`)
+	}
+	entry := func(id, folder string) string {
+		return `{"sessionId":` + quote(id) + `,"folders":[` + quote(folder) + `]}`
+	}
+	old := cowork.Patterns
+	cowork.Patterns = []string{filepath.Join(dir, "*", "*", cowork.FileName)}
+	defer func() { cowork.Patterns = old }()
+
+	fA, fB, fC := t.TempDir(), t.TempDir(), t.TempDir()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	boot := func() (*Server, *fakeOS) {
+		s := New(st, app.Port)
+		s.StartWriter()
+		f := &fakeOS{open: map[string]func(watch.RawEvent){}}
+		s.watcher = watch.New(watch.Options{
+			DataDir: t.TempDir(), Home: t.TempDir(), Open: f.Open,
+			Window: 20 * time.Millisecond, Tick: 10 * time.Millisecond,
+			Emit: func(c watch.Change) {
+				body, _ := json.Marshal(c)
+				s.enqueue(watch.Agent, time.Now().UTC(), body)
+			},
+		})
+		s.watcher.Start()
+		s.coworkEvery = 10 * time.Millisecond
+		s.startCowork()
+		return s, f
+	}
+
+	// Two sessions are already in the file when Garret starts: recorded, not watched.
+	spaces(entry("A", fA), entry("B", fB))
+	s, f := boot()
+	waitUntil(t, "two cowork rows", func() bool { tot, _ := st.Totals(); return tot.CoworkSessions == 2 })
+	if f.get(fA) != nil || f.get(fB) != nil {
+		t.Fatal("a session found at startup was watched")
+	}
+
+	// A session that appears later is watched, and the files changed in its folder
+	// are recorded under its id.
+	spaces(entry("A", fA), entry("B", fB), entry("C", fC))
+	waitUntil(t, "folder of the new session", func() bool { return f.get(fC) != nil })
+	changed := filepath.Join(fC, "report.md")
+	f.get(fC)(watch.RawEvent{Root: fC, Path: changed, Op: "created"})
+	waitUntil(t, "file change row", func() bool {
+		evs, _ := st.AllEvents()
+		for _, e := range evs {
+			if e.Kind == "file_change" && e.SessionID == "C" && e.Target == changed {
+				return true
+			}
+		}
+		return false
+	})
+	s.Drain()
+
+	evs, _ := st.AllEvents()
+	n := 0
+	for _, e := range evs {
+		if e.Kind == "cowork_session" {
+			n++
+			if e.Agent != "cowork" || e.Phase != "none" || e.Cwd == "" || e.Cwd != e.Target {
+				t.Errorf("derived cowork row = %+v", e)
+			}
+		}
+	}
+	if n != 3 {
+		t.Fatalf("%d cowork events, want 3", n)
+	}
+	if tot, _ := st.Totals(); tot.CoworkSessions != 3 || tot.LastCowork == "" {
+		t.Errorf("totals = %+v", tot)
+	}
+
+	// A restart reads the same file and writes nothing new.
+	before, _ := st.Totals()
+	s2, f2 := boot()
+	time.Sleep(150 * time.Millisecond) // several polls
+	s2.Drain()
+	if after, _ := st.Totals(); after.Raw != before.Raw {
+		t.Errorf("restart wrote %d new rows", after.Raw-before.Raw)
+	}
+	if f2.get(fC) != nil {
+		t.Error("a known session was watched again after a restart")
 	}
 }

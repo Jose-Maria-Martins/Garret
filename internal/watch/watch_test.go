@@ -218,19 +218,19 @@ func TestWatcherSessionLifecycle(t *testing.T) {
 
 	// Unsafe roots are refused and never opened.
 	for _, bad := range []string{home, data, filepath.VolumeName(home) + string(filepath.Separator)} {
-		w.handleNote(note{"X", bad, now, false})
+		w.handleNote(note{"X", bad, now, false, false})
 	}
 	if len(fr.open) != 0 {
 		t.Fatalf("opened unsafe roots: %v", fr.open)
 	}
 
-	w.handleNote(note{"S1", proj, now, false})
+	w.handleNote(note{"S1", proj, now, false, false})
 	if !fr.open[proj] {
 		t.Fatal("root not opened for an active session")
 	}
 	// Two sessions in one root: the most recently active one gets the change.
 	now = now.Add(time.Minute)
-	w.handleNote(note{"S2", proj, now, false})
+	w.handleNote(note{"S2", proj, now, false, false})
 	f := filepath.Join(proj, "a.go")
 	w.handleEvent(RawEvent{Root: proj, Path: f, Op: "modified"}, now)
 	w.handleEvent(RawEvent{Root: proj, Path: filepath.Join(proj, "node_modules", "x.js"), Op: "created"}, now)
@@ -257,7 +257,7 @@ func TestWatcherSessionEndClosesRoot(t *testing.T) {
 	now := t0
 	w, fr, _, _, _ := newTestWatcher(t, &now)
 	proj := t.TempDir()
-	w.handleNote(note{"S", proj, now, false})
+	w.handleNote(note{"S", proj, now, false, false})
 	w.handleNote(note{session: "S", ended: true})
 	if len(fr.open) != 0 {
 		t.Fatalf("still open: %v", fr.open)
@@ -270,7 +270,7 @@ func TestWatcherDropsFolderTouchAndKeepsOverflow(t *testing.T) {
 	proj := t.TempDir()
 	dir := filepath.Join(proj, "sub")
 	w.isDir = func(p string) bool { return p == dir }
-	w.handleNote(note{"S", proj, now, false})
+	w.handleNote(note{"S", proj, now, false, false})
 	w.handleEvent(RawEvent{Root: proj, Path: dir, Op: "modified"}, now)
 	w.handleEvent(RawEvent{Root: proj, Overflow: true}, now)
 	w.tick(now.Add(2 * time.Second))
@@ -318,5 +318,113 @@ func TestDeriveFileChange(t *testing.T) {
 	}
 	if _, ok := adapter.Get(Agent); ok {
 		t.Error("fs must not be a registered (postable) agent")
+	}
+}
+
+func TestCoworkSessionStaysActiveWhileFilesChange(t *testing.T) {
+	now := t0
+	w, fr, _, _, _ := newTestWatcher(t, &now)
+	cw, cc := t.TempDir(), t.TempDir()
+	other := filepath.Join(cw, "docs", "a.md")
+
+	w.handleNote(note{"COWORK", cw, now, false, true})
+	w.handleNote(note{"CODE", cc, now, false, false})
+	if !fr.open[cw] || !fr.open[cc] {
+		t.Fatalf("open = %v", fr.open)
+	}
+
+	// Both folders see a change at 25 minutes. Only the Cowork session counts it as activity.
+	now = t0.Add(25 * time.Minute)
+	w.handleEvent(RawEvent{Root: cw, Path: other, Op: "modified"}, now)
+	w.handleEvent(RawEvent{Root: cc, Path: filepath.Join(cc, "a.go"), Op: "modified"}, now)
+	w.handleEvent(RawEvent{Root: cw, Path: filepath.Join(cw, "node_modules", "x.js"), Op: "created"}, now) // ignored: no refresh
+
+	// At 31 minutes the Claude Code session is idle and its folder closes; Cowork stays.
+	now = t0.Add(31 * time.Minute)
+	w.tick(now)
+	if !fr.open[cw] {
+		t.Error("Cowork folder closed although files kept changing in it")
+	}
+	if fr.open[cc] {
+		t.Error("a file change kept a Claude Code session alive")
+	}
+
+	// 30 minutes after the last change in it, the Cowork folder closes as well.
+	now = t0.Add(25*time.Minute + 30*time.Minute)
+	w.tick(now)
+	if fr.open[cw] {
+		t.Error("Cowork folder still open after 30 minutes without a change")
+	}
+}
+
+func TestCoworkIgnoredAndForeignChangesDoNotRefresh(t *testing.T) {
+	now := t0
+	w, fr, _, _, _ := newTestWatcher(t, &now)
+	cw := t.TempDir()
+	w.handleNote(note{"COWORK", cw, now, false, true})
+	now = t0.Add(25 * time.Minute)
+	w.handleEvent(RawEvent{Root: cw, Path: filepath.Join(cw, ".git", "index"), Op: "modified"}, now)
+	w.handleEvent(RawEvent{Root: cw, Path: filepath.Join(filepath.Dir(cw), "elsewhere.txt"), Op: "modified"}, now)
+	now = t0.Add(31 * time.Minute)
+	w.tick(now)
+	if fr.open[cw] {
+		t.Error("changes that are ignored or outside the folder kept the session alive")
+	}
+}
+
+func TestCoworkSessionWithTwoFoldersWatchesBothAndNamesTheSession(t *testing.T) {
+	now := t0
+	w, fr, out, _, _ := newTestWatcher(t, &now)
+	a, b := t.TempDir(), t.TempDir()
+	w.NoteCowork("COWORK", a, now)
+	w.NoteCowork("COWORK", b, now)
+	for i := 0; i < 2; i++ {
+		w.handleNote(<-w.notes)
+	}
+	if !fr.open[a] || !fr.open[b] {
+		t.Fatalf("open = %v, want both folders", fr.open)
+	}
+	f := filepath.Join(b, "out.txt")
+	w.handleEvent(RawEvent{Root: b, Path: f, Op: "created"}, now)
+	w.tick(now.Add(2 * time.Second))
+	if len(*out) != 1 || (*out)[0].SessionID != "COWORK" || (*out)[0].Path != f {
+		t.Fatalf("emitted %+v", *out)
+	}
+}
+
+func TestClaudeCodeSessionWinsOverCoworkInTheSameFolder(t *testing.T) {
+	now := t0
+	w, _, out, _, _ := newTestWatcher(t, &now)
+	dir := t.TempDir()
+	w.handleNote(note{"CODE", dir, now, false, false})
+	now = t0.Add(time.Minute)
+	w.handleNote(note{"COWORK", dir, now, false, true})
+
+	// The change refreshes the Cowork session, so it is the most recent, but the
+	// Claude Code session is still active in the folder and is named.
+	now = t0.Add(2 * time.Minute)
+	f := filepath.Join(dir, "a.go")
+	w.handleEvent(RawEvent{Root: dir, Path: f, Op: "modified"}, now)
+	w.tick(now.Add(2 * time.Second))
+	if len(*out) != 1 || (*out)[0].SessionID != "CODE" {
+		t.Fatalf("emitted %+v, want the change named after the Claude Code session", *out)
+	}
+
+	// Once the Claude Code session is idle, changes go to the Cowork session.
+	now = t0.Add(31 * time.Minute)
+	g := filepath.Join(dir, "b.go")
+	w.handleEvent(RawEvent{Root: dir, Path: g, Op: "created"}, now)
+	w.tick(now.Add(2 * time.Second))
+	if len(*out) != 2 || (*out)[1].SessionID != "COWORK" {
+		t.Fatalf("emitted %+v, want the second change named after the Cowork session", *out)
+	}
+}
+
+func TestCoworkRefusedRootIsNotWatched(t *testing.T) {
+	now := t0
+	w, fr, _, home, _ := newTestWatcher(t, &now)
+	w.handleNote(note{"COWORK", home, now, false, true})
+	if len(fr.open) != 0 {
+		t.Fatalf("opened %v", fr.open)
 	}
 }

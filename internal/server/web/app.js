@@ -78,6 +78,12 @@ function renderList(id, items) {
   }
 }
 
+// Cowork sessions seen on the day: the count is the file changes recorded under the session.
+function renderCowork(items) {
+  $("coworkBox").hidden = !items.length;
+  renderList("cowork", items.map((c) => ({ count: c.file_changes, name: c.id + "  " + c.folders.join("; ") })));
+}
+
 async function showRaw(row, ev, btn) {
   const open = row.querySelector("pre.raw");
   if (open) {
@@ -159,6 +165,7 @@ async function load() {
     renderList("files", d.files_written);
     renderList("changed", d.files_changed);
     renderList("mcp", d.mcp);
+    renderCowork(d.cowork || []);
     $("msg").textContent = "";
   } catch (e) {
     $("msg").textContent = "Could not load: " + e.message;

@@ -123,8 +123,10 @@ func ignored(root, path string) bool {
 
 // sess is one agent session known to be working in a folder.
 type sess struct {
-	cwd  string
-	last time.Time
+	id     string // the session id reported on changes (the map key adds the folder for Cowork)
+	cwd    string
+	last   time.Time
+	cowork bool // a Cowork session: a file change under cwd counts as activity
 }
 
 // tracker knows which sessions are active. A session is active from its first event
@@ -141,7 +143,7 @@ func newTracker(idle time.Duration) *tracker {
 func (t *tracker) touch(id, cwd string, at time.Time) {
 	s := t.sess[id]
 	if s == nil {
-		s = &sess{}
+		s = &sess{id: id}
 		t.sess[id] = s
 	}
 	s.cwd = filepath.Clean(cwd)
@@ -150,7 +152,32 @@ func (t *tracker) touch(id, cwd string, at time.Time) {
 	}
 }
 
+// touchCowork is touch for a Cowork session. One session is connected to several
+// folders, so each folder is tracked on its own, all under the same session id.
+func (t *tracker) touchCowork(id, cwd string, at time.Time) {
+	cwd = filepath.Clean(cwd)
+	key := id + "|" + cwd
+	s := t.sess[key]
+	if s == nil {
+		s = &sess{id: id, cwd: cwd, cowork: true}
+		t.sess[key] = s
+	}
+	if at.After(s.last) {
+		s.last = at
+	}
+}
+
 func (t *tracker) end(id string) { delete(t.sess, id) }
+
+// refreshCowork counts a change to path as activity of every Cowork session whose
+// folder holds it. Sessions of other agents are never touched.
+func (t *tracker) refreshCowork(path string, now time.Time) {
+	for _, s := range t.sess {
+		if s.cowork && within(path, s.cwd) && now.After(s.last) {
+			s.last = now
+		}
+	}
+}
 
 // roots returns the folders to watch, each with its most recently active session.
 // Idle sessions are forgotten. Folders for which allow is false are skipped. A
@@ -158,20 +185,30 @@ func (t *tracker) end(id string) { delete(t.sess, id) }
 // returned (its session is the most recent of the group).
 func (t *tracker) roots(now time.Time, allow func(root string) bool) map[string]string {
 	type pick struct {
-		id   string
-		last time.Time
+		id     string
+		last   time.Time
+		cowork bool
+	}
+	// A Cowork session's activity is refreshed by every change in its folder, so it
+	// would always look the most recent. Any other session in the same place wins.
+	better := func(a, b pick) bool {
+		if a.cowork != b.cowork {
+			return !a.cowork
+		}
+		return a.last.After(b.last)
 	}
 	byCwd := map[string]pick{}
-	for id, s := range t.sess {
+	for key, s := range t.sess {
 		if now.Sub(s.last) >= t.idle {
-			delete(t.sess, id)
+			delete(t.sess, key)
 			continue
 		}
 		if !allow(s.cwd) {
 			continue
 		}
-		if p, ok := byCwd[s.cwd]; !ok || s.last.After(p.last) {
-			byCwd[s.cwd] = pick{id, s.last}
+		p := pick{s.id, s.last, s.cowork}
+		if q, ok := byCwd[s.cwd]; !ok || better(p, q) {
+			byCwd[s.cwd] = p
 		}
 	}
 	out := map[string]pick{}
@@ -182,7 +219,7 @@ func (t *tracker) roots(now time.Time, allow func(root string) bool) map[string]
 				outer = o
 			}
 		}
-		if q, ok := out[outer]; !ok || p.last.After(q.last) {
+		if q, ok := out[outer]; !ok || better(p, q) {
 			out[outer] = p
 		}
 	}

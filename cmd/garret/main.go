@@ -12,6 +12,7 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
 	_ "github.com/Jose-Maria-Martins/Garret/internal/adapter/claudecode"
 	"github.com/Jose-Maria-Martins/Garret/internal/app"
+	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/loopback"
 	"github.com/Jose-Maria-Martins/Garret/internal/server"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
@@ -189,6 +190,7 @@ func cmdStatus(args []string) error {
 		}
 	}
 	if lerr == nil {
+		fmt.Println(coworkLine(ls.CoworkSessions, ls.LastCowork, cowork.Find(cowork.Patterns)))
 		fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: %d\n", ls.Raw, ls.Events, orNone(ls.LastEvent), orNever(ls.LastTelemetry), ls.Dropped)
 		return nil
 	}
@@ -201,8 +203,21 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	fmt.Println(coworkLine(t.CoworkSessions, t.LastCowork, cowork.Find(cowork.Patterns)))
 	fmt.Printf("events: %d raw, %d normalised\nlast event: %s\nlast telemetry: %s\ndropped: unknown (recorder not running)\n", t.Raw, t.Events, orNone(t.LastEvent), orNever(t.LastTelemetry))
 	return nil
+}
+
+// coworkLine says how many Cowork sessions were recorded. Without any, it tells whether
+// the app's session file exists at all.
+func coworkLine(n int, last string, files []string) string {
+	switch {
+	case n > 0:
+		return fmt.Sprintf("cowork: %d sessions seen, last %s", n, last)
+	case len(files) == 0:
+		return "cowork: none (session file not found)"
+	}
+	return "cowork: no sessions seen"
 }
 
 func orNone(s string) string {

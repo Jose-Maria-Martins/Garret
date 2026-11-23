@@ -1,6 +1,6 @@
 # Garret
 
-Garret records what my AI coding agents do on my own computer: the sites they fetch and search, the files they read and write, the commands they run, the MCP tools they call, and which MCP servers, skills and plugins each session had installed. A local page then answers one question: where did my agent go today, and what did it do?
+Garret records what my AI coding agents do on my own computer: the sites they fetch and search, the files they read and write, the commands they run, the MCP tools they call, and which MCP servers, skills and plugins each session had installed. A local page then answers one question: where did my agent go today, and what did it do? Cowork runs in the cloud and sends no hooks, so for it Garret only records which folders on this computer each session is connected to and the files written there (see Cowork below).
 
 I started it out of curiosity. I give agents a lot of room on my machine and had no simple way to look back at a day of their work.
 
@@ -74,6 +74,10 @@ Claude Code posts the events as JSON to `http://127.0.0.1:47600/v1/logs`, in bat
 `garret today` and the page then show the day's cost in US$, the number of requests, the tokens and a per-model breakdown, and the same per session. The cost is the figure Claude Code reports. On a subscription plan it is an estimate, not a bill.
 
 This covers Claude Code in the CLI and the Code tab of the desktop app. It does not cover Cowork. Only JSON is accepted; if Claude Code is set to protobuf, Garret answers 415 and counts the refusal.
+
+## Cowork
+
+Since 6 Oct 2026 Cowork (the agent tab of the Claude desktop app) runs in Anthropic's cloud, and hooks never fire for it. The desktop app keeps one local file, `remote-session-spaces.json`, that lists each Cowork session and the folders on this computer it is connected to. Garret checks it every 30 seconds and records each new session with its folders. Cowork reads and writes those folders through the desktop app, so for a session that starts while Garret is running, the file watcher lists the files written there under that session. `garret status` and `garret today` show the sessions seen. That is all there is: no prompts, tool calls, reads or token counts, and no way to tell a resumed old session. Edits you make in a connected folder while it is watched are listed as Cowork's too. Details in [docs/architecture.md](docs/architecture.md).
 
 ## What it cannot see
 

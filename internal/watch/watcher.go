@@ -25,6 +25,7 @@ type note struct {
 	session, cwd string
 	at           time.Time
 	ended        bool
+	cowork       bool // the session is a Cowork session (see NoteCowork)
 }
 
 // Watcher watches the folders of active sessions. Note is the only call made from
@@ -94,7 +95,17 @@ func (w *Watcher) Stop() {
 // It never blocks: if the buffer is full the note is dropped.
 func (w *Watcher) Note(session, cwd string, at time.Time, ended bool) {
 	select {
-	case w.notes <- note{session, cwd, at, ended}:
+	case w.notes <- note{session, cwd, at, ended, false}:
+	default:
+	}
+}
+
+// NoteCowork tells the watcher that a Cowork session is connected to the folder cwd.
+// It works like Note, except that the session counts as active while files change
+// inside cwd, because Cowork leaves no hook events to keep it alive. It never blocks.
+func (w *Watcher) NoteCowork(session, cwd string, at time.Time) {
+	select {
+	case w.notes <- note{session, cwd, at, false, true}:
 	default:
 	}
 }
@@ -126,7 +137,11 @@ func (w *Watcher) handleNote(n note) {
 	if n.ended {
 		w.tr.end(n.session)
 	} else if n.cwd != "" {
-		w.tr.touch(n.session, n.cwd, n.at)
+		if n.cowork {
+			w.tr.touchCowork(n.session, n.cwd, n.at)
+		} else {
+			w.tr.touch(n.session, n.cwd, n.at)
+		}
 	}
 	w.sync(w.o.Now())
 }
@@ -142,6 +157,9 @@ func (w *Watcher) send(ev RawEvent) {
 func (w *Watcher) handleEvent(ev RawEvent, now time.Time) {
 	if !ev.Overflow && (ignored(ev.Root, ev.Path) || (ev.Old != "" && ignored(ev.Root, ev.Old))) {
 		return
+	}
+	if !ev.Overflow {
+		w.tr.refreshCowork(ev.Path, now)
 	}
 	w.co.add(ev, now)
 }

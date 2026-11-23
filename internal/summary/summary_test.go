@@ -2,6 +2,7 @@ package summary_test
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,73 @@ func TestShellDomainCountsAsSite(t *testing.T) {
 	}
 	if s.Counts.Sites != 1 || !equal(s.Domains, []summary.Named{{Name: "fredrika.dev", Count: 1}}) {
 		t.Errorf("sites = %d, domains = %+v", s.Counts.Sites, s.Domains)
+	}
+}
+
+func TestCoworkBlock(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.Local)
+	add := func(hour int, ev adapter.Event) {
+		ev.TS = day.Add(time.Duration(hour) * time.Hour)
+		id, err := st.InsertRaw(ev.Agent, ev.TS, []byte("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.InsertEvents(id, []adapter.Event{ev}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cw := func(session, folders string) adapter.Event {
+		return adapter.Event{Agent: "cowork", SessionID: session, Cwd: strings.Split(folders, "; ")[0], Phase: "none", Kind: "cowork_session", Target: folders}
+	}
+	change := func(session, path string) adapter.Event {
+		return adapter.Event{Agent: "fs", SessionID: session, Cwd: "/a", Phase: "none", Kind: "file_change", Target: path}
+	}
+	add(9, cw("S1", "/a"))
+	add(10, change("S1", "/a/x.md"))
+	add(11, change("S1", "/a/y.md"))
+	add(12, cw("S1", "/a; /b"))          // folders changed: the newest row gives the folders
+	add(13, change("S2", "/other/z.md")) // a Claude Code session in another folder: not Cowork's
+	add(14, cw("S3", "/c"))
+	next := day.AddDate(0, 0, 1).Add(time.Hour)
+	id, _ := st.InsertRaw("cowork", next, []byte("{}"))
+	st.InsertEvents(id, []adapter.Event{{TS: next, Agent: "cowork", SessionID: "S4", Phase: "none", Kind: "cowork_session", Target: "/d"}})
+
+	s, err := summary.Day(st, day.Add(12*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []summary.Cowork{
+		{ID: "S1", Start: store.FormatTime(day.Add(9 * time.Hour)), Folders: []string{"/a", "/b"}, FileChanges: 2},
+		{ID: "S3", Start: store.FormatTime(day.Add(14 * time.Hour)), Folders: []string{"/c"}},
+	}
+	if !reflect.DeepEqual(s.Cowork, want) {
+		t.Fatalf("cowork = %+v\nwant     %+v", s.Cowork, want)
+	}
+
+	var buf bytes.Buffer
+	summary.WriteText(&buf, s)
+	for _, w := range []string{"\nCowork\n", "  S1  2 file changes  /a; /b\n", "  S3  0 file changes  /c\n"} {
+		if !strings.Contains(buf.String(), w) {
+			t.Errorf("text lacks %q:\n%s", w, buf.String())
+		}
+	}
+	if strings.Contains(buf.String(), "S4") {
+		t.Errorf("a session of the next day is listed:\n%s", buf.String())
+	}
+
+	// A day without Cowork has an empty list (not null) and no block.
+	empty, _ := summary.Day(st, time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local))
+	if empty.Cowork == nil || len(empty.Cowork) != 0 {
+		t.Errorf("empty day cowork = %#v", empty.Cowork)
+	}
+	buf.Reset()
+	summary.WriteText(&buf, empty)
+	if strings.Contains(buf.String(), "Cowork") {
+		t.Errorf("block printed with no sessions:\n%s", buf.String())
 	}
 }

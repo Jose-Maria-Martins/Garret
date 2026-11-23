@@ -24,6 +24,7 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter/claudecode"
 	"github.com/Jose-Maria-Martins/Garret/internal/app"
 	"github.com/Jose-Maria-Martins/Garret/internal/background"
+	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
@@ -73,8 +74,10 @@ type Server struct {
 	OnListening func()
 
 	// Set by Run (tests set them directly). Both are used only by the writer goroutine.
-	watcher *watch.Watcher // nil: no file watching
-	home    string         // the home folder for the session inventory; "": no inventory
+	watcher     *watch.Watcher // nil: no file watching
+	cowork      *cowork.Poller // nil: Cowork sessions are not looked for
+	coworkEvery time.Duration  // how often to look for Cowork sessions; 0: every 30 seconds
+	home        string         // the home folder for the session inventory; "": no inventory
 }
 
 // New creates a server on the given port (use app.Port outside tests).
@@ -98,6 +101,9 @@ func (s *Server) StartWriter() {
 // no handler can enqueue any more.
 func (s *Server) Drain() {
 	s.StartWriter()
+	if s.cowork != nil {
+		s.cowork.Stop() // it enqueues rows too
+	}
 	if s.watcher != nil {
 		s.watcher.Stop() // it enqueues file changes, so it must stop before the queue closes
 	}
@@ -393,10 +399,28 @@ func (s *Server) startServices() {
 		},
 	})
 	s.watcher.Start()
+	s.startCowork()
 	s.home = userHome()
 }
 
 func userHome() string {
 	h, _ := os.UserHomeDir()
 	return h
+}
+
+// startCowork starts looking for Cowork sessions. Sessions recorded by an earlier run
+// are loaded first, so a restart does not write them again. New sessions go to the
+// file watcher as well.
+func (s *Server) startCowork() {
+	payloads, err := s.st.PayloadsByAgent(cowork.Agent)
+	if err != nil {
+		log.Printf("cowork: read earlier sessions: %v", err)
+	}
+	s.cowork = cowork.New(cowork.Options{
+		Known:    cowork.KnownFrom(payloads),
+		Interval: s.coworkEvery,
+		Emit:     func(at time.Time, body []byte) { s.enqueue(cowork.Agent, at.UTC(), body) },
+		Watch:    s.watcher.NoteCowork,
+	})
+	s.cowork.Start()
 }

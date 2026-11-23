@@ -19,10 +19,10 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 
 ## Capturing all of Claude (researched 17 Nov 2026)
 - Claude Code, CLI and the Desktop Code tab: hooks in `~/.claude/settings.json`. Built.
-- Cowork: plugin hooks run in Cowork on the device. Next: a Garret plugin for Claude Desktop.
+- Cowork: since 6 Oct 2026 Cowork on Pro and Max runs in Anthropic's cloud, and hooks on my PC never fire for it (checked 23 Nov 2026). Garret reads the app's list of Cowork sessions and their connected folders, and watches those folders for file changes. Full content (prompts, tool calls) only comes from the user's own Cowork export, so an importer is next.
 - Chat in Desktop: the docs disagree on whether plugin hooks run there. Test with the plugin.
 - Token use and cost: Claude Code exports OpenTelemetry to an endpoint I choose. Garret gets an OTLP receiver.
-- Cowork OpenTelemetry needs a Team or Enterprise admin, so it is a fallback only.
+- Cowork OpenTelemetry needs a Team or Enterprise admin and exports from Anthropic's side to a public endpoint, so it does not fit Garret.
 - claude.ai on the web and mobile have no local hook. Not covered.
 
 ## Phase 0: Record (Claude Code first, then Codex CLI and OpenCode)
@@ -61,7 +61,7 @@ Design rule: zero impact on the user by default. Observe-only, fail-open, heavy 
 
 ## Phase 5: More harnesses
 - Adapters for Cursor, Gemini CLI, Copilot CLI, Windsurf and others. Event coverage differs per harness.
-- Claude Desktop Cowork and Chat: see "Capturing all of Claude" above (plugin hooks first, OpenTelemetry as fallback).
+- Claude Desktop Cowork and Chat: see "Capturing all of Claude" above (session list and folder watcher, then an importer for the Cowork export).
 
 ## Phase 5b: Cloud sessions (idea, added 13 Nov 2026)
 - Today Garret sees nothing from Claude Code sessions that run in a cloud container: the hooks live in `~/.claude/settings.json` on my PC and post to `127.0.0.1` on my PC.

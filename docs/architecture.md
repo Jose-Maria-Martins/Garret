@@ -39,10 +39,11 @@ Claude Code waits for a synchronous hook to answer. So the HTTP handler does as 
 | `internal/summary` | the day summary shared by `garret today` and `/api/day` |
 | `internal/watch` | file watcher: session roots, ignore list, merging, Windows `ReadDirectoryChanges` |
 | `internal/inventory` | what is installed at session start (MCP servers, skills, plugins, hook events) |
+| `internal/cowork` | Cowork sessions: polls the desktop app's session file, writes rows, hands the folders to the file watcher |
 | `internal/background` | log file, PID file, `garret stop`, detached start |
 | `internal/autostart` | the Run-key value and the copy of the exe, behind an interface for tests |
-| `internal/tray` | the Windows tray icon: window, menu, tooltip, icon loading from the embedded `.ico` |
 | `internal/wmi` | PowerShell scripts for WMI registry and process calls |
+| `internal/tray` | the Windows tray icon: window, menu, tooltip, icon loading from the embedded `.ico` |
 
 A test walks the Go files and fails if any file outside `internal/loopback` uses `http.Client`, `http.Get`, `http.Post`, `http.NewRequest`, `http.DefaultClient`, `net.Dial` or `net.DialTimeout`.
 
@@ -56,7 +57,7 @@ A test walks the Go files and fails if any file outside `internal/loopback` uses
 
 Data folder: `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support/garret/` on macOS, `$XDG_DATA_HOME/garret/` (fallback `~/.local/share/garret/`) on Linux. `GARRET_DATA_DIR` overrides it. The folder is created with mode 0700 and the database with 0600. On Windows these Unix modes are advisory only; Garret relies on the default per-user ACL of the profile folder and does not set ACLs itself. SQLite runs in WAL mode.
 
-- `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent` (an adapter name, or `fs` or `inventory`), `payload` (JSON text exactly as received, or as Garret wrote it for `fs` and `inventory`).
+- `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent` (an adapter name, or `fs`, `inventory` or `cowork`), `payload` (JSON text exactly as received, or as Garret wrote it for `fs`, `inventory` and `cowork`).
 - `events` (rebuildable with `garret rebuild`): `id`, `raw_id`, `ts`, `agent`, `session_id`, `cwd`, `phase`, `kind`, `tool_name`, `target`, `domain`, `ok`, `bytes_in`, `bytes_out`, `duration_ms`. Indexes on `ts` and `session_id`.
 
 The `events` table has no `tool_use_id` column (the data model in the plan does not list one). The day summary therefore pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order. Two identical calls running at the same time are still paired correctly in count, but not necessarily row for row.
@@ -92,13 +93,42 @@ Goal: record files changed by commands and scripts the agent runs (`sed`, a Pyth
 - Paths with a segment named `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.next`, `target`, `dist`, `build`, `.cache`, `.idea`, `.vs`, `.gradle`, `bin` or `obj` (below the root) are ignored. The list is one variable, `ignoredDirs`.
 - Changes to one path within 1 second are merged into one change with the set of operations (`created`, `modified`, `removed`, `renamed`; a rename carries the old path). A folder that only shows as `modified` (its timestamp changed because something inside it did) is dropped.
 - If the OS reports that it lost changes (a zero-byte read or `ERROR_NOTIFY_ENUM_DIR`), one marker `{"overflow":true}` is emitted for that root.
-- Each change is a raw row `{"root","path","ops","old_path","session_id","overflow"}` with agent `fs`. With several sessions active in a root the most recently active one is named. Derived: kind `file_change`, phase `none`, target the path (`old -> new` for a rename), `cwd` the root. An overflow marker is derived as kind `file_overflow`.
+- Each change is a raw row `{"root","path","ops","old_path","session_id","overflow"}` with agent `fs`. With several sessions active in a root the most recently active one is named, except that any other session beats a Cowork session (a Cowork session's activity is refreshed by every change in its folder, so it would always look the most recent). Derived: kind `file_change`, phase `none`, target the path (`old -> new` for a rename), `cwd` the root. An overflow marker is derived as kind `file_overflow`.
 
 The summary list "Files changed by commands" holds `file_change` rows that have no claude-code `file_write` of the same path within 5 seconds (either side), counted per target. Path comparison ignores case on Windows. Matched changes are also left out of the session timeline, since the agent's own write is already there. The count is `files_changed`.
 
 ## Inventory (`internal/inventory`)
 
 When the writer stores a claude-code `SessionStart` it reads what the agent has installed (names only; see `docs/agents/claude-code.md` for exactly what is and is not read) and stores a raw row with agent `inventory`. If the result equals the latest full inventory for the same `cwd` (ignoring the session id), a small row `{"session_id","cwd","same_as":<raw id>}` is stored instead, so each session still links to an inventory. Derived: one event of kind `inventory`, target like `3 MCP, 5 skills, 2 plugins`. `/api/day` includes the inventory of each session (`inventory`, following a `same_as` link) and the page shows it as "Installed". The reading runs in the writer goroutine; a missing or unreadable file is skipped. `events_raw` has an extra index on `(agent, id)` for the lookup of the latest inventory.
+
+## Cowork (`internal/cowork`)
+
+Since 6 Oct 2026 Cowork (the agent tab of the Claude desktop app) runs in Anthropic's cloud on Pro and Max, so no hook ever fires for it. The one local trace is a file the desktop app keeps, `remote-session-spaces.json`. It lists each Cowork session and the folders on this computer it is connected to:
+
+```json
+{ "entries": [ { "sessionId": "session_014f...", "folders": ["C:\\Users\\Host\\Desktop\\Garret"] } ] }
+```
+
+It has no timestamps. Its modified time changes when the app writes it, which happens for a new session or a change of folders. Cloud Cowork reads and writes the connected folders through the desktop app on this computer, so the file watcher sees its writes (reads are not visible).
+
+- **Finding the file.** Two glob patterns, kept in the variable `cowork.Patterns` so tests can point it at a temp folder: `%LOCALAPPDATA%\Claude-Data\claude_*\local-agent-mode-sessions\*\*\remote-session-spaces.json` (the package suffix and both uuids vary) and, for older installs, `%APPDATA%\Claude\local-agent-mode-sessions\*\*\remote-session-spaces.json`. Garret reads that one file name and nothing else in those folders.
+- **Polling.** A goroutine started by `Server.startServices` checks every 30 seconds. It stats each file and parses it only when the modified time or size changed. A file that cannot be read, or holds bad JSON, is logged once (path and error, never content) and skipped until it works again. A missing or empty file is not an error. A panic in a scan is caught, so the recorder carries on.
+- **Rows.** For each session id not recorded before, one raw row with agent `cowork`: `{"session_id","folders":[...],"first_seen","file_mtime","at_startup"}`. `first_seen` is when Garret first saw the session and `file_mtime` is when the app last wrote the file (both RFC 3339). The row is stored through the same queue and writer as everything else, filed at `file_mtime` when the file was written after the previous scan (so the change happened between two scans), and at the scan time otherwise. `at_startup` is true for anything found on the first scan of a run: those sessions may be old, and their real start is unknown.
+- **No duplicates across restarts.** At start the poller loads the `cowork` payloads already in `events_raw` (`Store.PayloadsByAgent`), so each session keeps its latest folder list and its first `first_seen`, and nothing is written twice.
+- **Folder changes.** If a known session now lists different folders, a new row with the new list is written (same session id, original `first_seen`). Every row derives its own event; the summary takes the newest folder list of the day for the session.
+- **Derived event.** Kind `cowork_session`, phase `none`, session id the Cowork session id, `cwd` the first folder, target all folders joined with `; `. Like `fs` and `inventory` it is an internal source: not in the adapter registry, so `POST /hooks/cowork` answers 404.
+- **Hand-off to the file watcher.** When a session is new, or its folders changed, and Garret was already running, the poller calls `Watcher.NoteCowork(session, folder, now)` for each folder. The watcher then applies its usual rules: refused roots, nesting and ignored directories. Sessions found `at_startup` are not handed over, because there is no way to tell whether they are running. A Cowork folder is tracked per folder under the session id, so a session with two folders watches both. File changes inside it carry the Cowork session id, so the `file_change` events link to the `cowork_session` event.
+- **Keeping the folder watched.** Cowork sends no events that could keep a session active, so a file change under a Cowork folder (not in an ignored directory) counts as activity of that session. The folder stays watched while files keep changing, and the normal 30-minute idle end applies after the last change. Sessions of Claude Code are never touched by this.
+- **Output.** `garret status` prints `cowork: N sessions seen, last <time>`, `cowork: no sessions seen` (the file exists, nothing recorded) or `cowork: none (session file not found)`. `Totals` has `cowork_sessions` and `last_cowork` for it. `garret today` and `/api/day` (`cowork`) list the sessions seen that day with their folders and the number of file changes recorded under each; the block and the page section are left out when there are none.
+
+Limitations:
+
+- A resumed old session is not detected: the app writes nothing new for it, so it looks like any session that was already there.
+- A session that ends is not noticed either. A folder stays watched until 30 minutes after the last change in it. When a session's folder list shrinks, the dropped folder is also watched until it has been quiet for 30 minutes.
+- Edits the user makes in a connected folder while it is watched are attributed to Cowork, as with Claude Code.
+- Reads are not seen. Prompts, tool calls and token use are not available locally. Cost and tokens in the summary cover Claude Code only.
+- A session that starts and writes its files between two scans is still recorded, but a first write that comes before Garret has opened the folder is missed (at most 30 seconds).
+- A row dropped because the queue was full is not retried.
 
 ## Running in the background (`internal/background`, `internal/autostart`)
 

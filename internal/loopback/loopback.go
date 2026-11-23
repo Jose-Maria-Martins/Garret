@@ -21,6 +21,9 @@ type Status struct {
 	Dropped   int64  `json:"dropped"`
 
 	LastTelemetry string `json:"last_telemetry"`
+
+	CoworkSessions int    `json:"cowork_sessions"`
+	LastCowork     string `json:"last_cowork"`
 }
 
 // GetStatus asks the local recorder for its status. An error means it is not reachable.

@@ -42,6 +42,15 @@ type Session struct {
 	Usage *Usage `json:"usage,omitempty"`
 }
 
+// Cowork is one Cowork session seen on the day, with the folders it was last connected
+// to and the file changes recorded in them under its id.
+type Cowork struct {
+	ID          string   `json:"id"`
+	Start       string   `json:"start"`
+	Folders     []string `json:"folders"`
+	FileChanges int      `json:"file_changes"`
+}
+
 // Tally is a sum of model requests.
 type Tally struct {
 	CostUSD             float64 `json:"cost_usd"`
@@ -109,6 +118,7 @@ type DaySummary struct {
 	FilesChanged []Named   `json:"files_changed"` // changed on disk with no matching agent write
 	Commands     []Named   `json:"commands"`
 	MCP          []Named   `json:"mcp"`
+	Cowork       []Cowork  `json:"cowork"` // Cowork sessions seen on the day, oldest first
 }
 
 // Day builds the summary for the local calendar day containing t.
@@ -147,7 +157,7 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 }
 
 func build(date string, rows []store.Row) DaySummary {
-	sum := DaySummary{Date: date, Usage: usageOf(nil), Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}}
+	sum := DaySummary{Date: date, Usage: usageOf(nil), Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}, Cowork: []Cowork{}}
 	rows, changed := dropMatchedChanges(rows)
 	rows = hideMatchedBefore(rows)
 
@@ -189,6 +199,7 @@ func build(date string, rows []store.Row) DaySummary {
 			mcp[r.Target]++
 		}
 	}
+	sum.Cowork = coworkOf(rows)
 	sum.Counts.Sessions = len(order)
 	sum.Counts.Sites = len(domains)
 	sum.Counts.FilesWritten = len(files)
@@ -302,4 +313,33 @@ func dropMatchedChanges(rows []store.Row) ([]store.Row, map[string]int) {
 		}
 	}
 	return out, changed
+}
+
+// coworkOf lists the Cowork sessions in rows (oldest first). A session whose folders
+// changed has several cowork_session rows; the newest one gives the folders. File
+// changes are counted by session id.
+func coworkOf(rows []store.Row) []Cowork {
+	out := []Cowork{}
+	at := map[string]int{}
+	for _, r := range rows {
+		if r.Agent != "cowork" || r.Kind != "cowork_session" {
+			continue
+		}
+		i, ok := at[r.SessionID]
+		if !ok {
+			i = len(out)
+			at[r.SessionID] = i
+			out = append(out, Cowork{ID: r.SessionID, Start: r.TS})
+		}
+		out[i].Folders = []string{}
+		if r.Target != "" {
+			out[i].Folders = strings.Split(r.Target, "; ")
+		}
+	}
+	for _, r := range rows {
+		if i, ok := at[r.SessionID]; ok && r.Kind == "file_change" {
+			out[i].FileChanges++
+		}
+	}
+	return out
 }

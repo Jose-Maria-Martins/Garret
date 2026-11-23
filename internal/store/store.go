@@ -223,6 +223,10 @@ type Totals struct {
 	LastEvent string `json:"last_event"`
 	// LastTelemetry is when the last telemetry record arrived, or "".
 	LastTelemetry string `json:"last_telemetry"`
+	// CoworkSessions is the number of distinct Cowork sessions recorded, and LastCowork the
+	// time of the newest Cowork row (or "").
+	CoworkSessions int    `json:"cowork_sessions"`
+	LastCowork     string `json:"last_cowork"`
 }
 
 // Totals returns counts and the time of the last stored event.
@@ -244,6 +248,11 @@ func (s *Store) Totals() (Totals, error) {
 		return t, err
 	}
 	t.LastTelemetry = lastTel.String
+	var lastCowork sql.NullString
+	if err := s.db.QueryRow(`SELECT COUNT(DISTINCT json_extract(payload,'$.session_id')), MAX(received_at) FROM events_raw WHERE agent='cowork'`).Scan(&t.CoworkSessions, &lastCowork); err != nil {
+		return t, err
+	}
+	t.LastCowork = lastCowork.String
 	return t, nil
 }
 
@@ -437,6 +446,24 @@ FROM api_requests WHERE ts >= ? AND ts < ? GROUP BY session_id, model ORDER BY s
 			return nil, err
 		}
 		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// PayloadsByAgent returns the raw payloads of one source, oldest first.
+func (s *Store) PayloadsByAgent(agent string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT payload FROM events_raw WHERE agent=? ORDER BY id`, agent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
