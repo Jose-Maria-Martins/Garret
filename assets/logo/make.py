@@ -2,8 +2,9 @@
 
 Run from the repo root: python assets/logo/make.py
 Writes assets/logo/garret.svg (the round-1 drawing, used from 40 px up), garret-small.svg
-(the 16 px drawing; 20 to 36 px follow the same pixel rules), garret-512.png, and
-internal/tray/garret.ico. Needs Pillow.
+(the 16 px drawing; 20 to 36 px follow the same pixel rules), garret-512.png, garret-256.png
+(exe icon frame), and internal/tray/garret.ico. Needs Pillow. After a logo change, also run
+go run ./cmd/winres to rebuild the exe resource.
 
 The mark: branches grow from one trunk to dots on a faint bell curve. Small sizes
 get their own pixel-snapped drawing with fewer branches and no curve.
@@ -126,6 +127,8 @@ with open(os.path.join(OUT, "garret.svg"), "w", newline="\n") as f:
 with open(os.path.join(OUT, "garret-small.svg"), "w", newline="\n") as f:
     f.write(svg(SMALL))
 png(LARGE, 512).save(os.path.join(OUT, "garret-512.png"))
+# The 256 px frame for the exe icon (cmd/winres). Not in the tray .ico.
+png(LARGE, 256).save(os.path.join(OUT, "garret-256.png"))
 # Small-icon sizes for display scales 100, 125, 150, 175, 200, 225, 250 and 300%.
 # Windows shrinks the next larger picture when its exact size is missing, which blurs it.
 sizes = [16, 20, 24, 28, 32, 36, 40, 48]

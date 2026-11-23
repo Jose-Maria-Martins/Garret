@@ -147,3 +147,9 @@ Limitations:
 - Quit Garret, and the `WM_CLOSE` that `garret stop` posts, call the same function as Ctrl+C: they cancel the serve context, so `Run` shuts the HTTP server down and drains the queue before the process exits. The icon is removed first (`NIM_DELETE`), and the process waits up to 2 seconds for that so no ghost icon stays behind.
 - The tray is fail-open. A failed icon load, `Shell_NotifyIcon` call or panic in the window procedure is logged and the recorder keeps recording.
 - `powershell.exe` (autostart) runs with `CREATE_NO_WINDOW`, because the recorder has no console and a console child would otherwise flash a window when the menu opens.
+
+## Exe icon and version block (`cmd/winres`)
+
+- `garret.exe` carries an icon and a version block (publisher "José Maria Martins", product "Garret"), so Explorer and Task Manager show the logo and a Publisher. They live in `cmd/garret/rsrc_windows_amd64.syso`, a COFF object that the Go linker links on its own. The file name limits it to windows/amd64, and it is committed, so a plain `go build ./cmd/garret` needs no extra tool.
+- `go run ./cmd/winres` writes it, from stdlib only. The icon is every frame of `internal/tray/garret.ico` plus the 256 px PNG `assets/logo/garret-256.png`. The version is the `version` constant in `cmd/winres/main.go`.
+- After a logo change, run `python -I assets/logo/make.py` and then `go run ./cmd/winres`, and commit the `.syso`. After a version bump, edit the constant and run `go run ./cmd/winres`. `go test ./cmd/winres` fails when the committed `.syso` no longer matches.
