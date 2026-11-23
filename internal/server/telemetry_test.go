@@ -71,6 +71,9 @@ func TestLogsReplyAndStore(t *testing.T) {
 	if o.SessionID != "sess-1" || o.CostUSD != 0.0123 || o.InputTokens != 1500 || o.OutputTokens != 200 || o.CacheReadTokens != 3000 || o.CacheCreationTokens != 40 {
 		t.Errorf("opus row = %+v", o)
 	}
+	if o.Service != "claude-code" || o.AgentName != "" {
+		t.Errorf("opus row service %q agent %q", o.Service, o.AgentName)
+	}
 	if h := got["claude-haiku-4-5"]; h.CostUSD != 0.0025 || h.InputTokens != 10 || h.OutputTokens != 7 {
 		t.Errorf("haiku row = %+v", h)
 	}

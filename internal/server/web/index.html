@@ -5,30 +5,64 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Garret</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/common.js" defer></script>
+<script src="/now.js" defer></script>
+<script src="/timeline.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>Garret</h1>
-  <label>Day <input type="date" id="date"></label>
-  <button type="button" id="today">Today</button>
-  <span id="msg" role="status"></span>
-  <span id="rec" title="Is the recorder answering?"><i id="dot"></i> <span id="recText">checking...</span></span>
-</header>
-<main>
-  <section id="counts" aria-label="Counts"></section>
-  <p id="usage" class="usage" hidden></p>
-  <section>
-    <h2>Timeline</h2>
-    <div id="timeline"></div>
-  </section>
-  <div class="lists">
-    <section><h2>Sites</h2><ul id="domains"></ul></section>
-    <section><h2>Files written</h2><ul id="files"></ul></section>
-    <section><h2>Files changed by commands</h2><ul id="changed"></ul></section>
-    <section><h2>MCP servers and tools</h2><ul id="mcp"></ul></section>
-    <section id="coworkBox" hidden><h2>Cowork (file changes per session)</h2><ul id="cowork"></ul></section>
+<div class="shell">
+  <nav class="nav" aria-label="Main">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Garret</div>
+    <a href="#now" id="nav-now">Now</a>
+    <a href="#timeline" id="nav-timeline">Timeline</a>
+  </nav>
+  <div class="main">
+    <div class="topline">
+      <div id="rec" title="Is the recorder answering?"><i id="dot"></i> <b id="recLabel">Recording</b> <span id="recText" class="mu">checking...</span></div>
+      <label class="pres"><input type="checkbox" id="pres"> Presentation mode</label>
+    </div>
+
+    <section id="view-now" hidden aria-label="Now">
+      <p id="nowMsg" class="mu" role="status"></p>
+      <p id="nowEmpty" class="empty-page" hidden>No events yet. Run a Claude Code session and it appears here live.</p>
+      <div id="nowBody">
+        <div id="metrics" class="tiles"></div>
+        <h2 class="h">Active now</h2>
+        <div id="active"></div>
+        <div id="earlierBox" hidden>
+          <h2 class="h">Earlier today</h2>
+          <div id="earlier"></div>
+        </div>
+        <div class="two">
+          <section class="card"><h2 class="h first">Models today</h2><div id="models"></div></section>
+          <section class="card"><h2 class="h first">Agents today</h2><div id="agents"></div></section>
+        </div>
+        <h2 class="h">Live <a class="mu link" href="#timeline">Full timeline</a></h2>
+        <div id="liveList"></div>
+      </div>
+    </section>
+
+    <section id="view-timeline" hidden aria-label="Timeline">
+      <div class="tlhead">
+        <h2 class="h first">Timeline</h2>
+        <label>Day <input type="date" id="date"></label>
+        <button type="button" id="today">Today</button>
+        <span id="msg" role="status"></span>
+      </div>
+      <section id="counts" aria-label="Counts"></section>
+      <p id="usage" class="usage" hidden></p>
+      <section>
+        <div id="timeline"></div>
+      </section>
+      <div class="lists">
+        <section><h2>Sites</h2><ul id="domains"></ul></section>
+        <section><h2>Files written</h2><ul id="files"></ul></section>
+        <section><h2>Files changed by commands</h2><ul id="changed"></ul></section>
+        <section><h2>MCP servers and tools</h2><ul id="mcp"></ul></section>
+        <section id="coworkBox" hidden><h2>Cowork (file changes per session)</h2><ul id="cowork"></ul></section>
+      </div>
+    </section>
   </div>
-</main>
-<script src="/app.js"></script>
+</div>
 </body>
 </html>

@@ -284,6 +284,21 @@ FROM events WHERE ts >= ? AND ts < ? ORDER BY ts, id`, FormatTime(from), FormatT
 		return nil, err
 	}
 	defer rows.Close()
+	return scanRows(rows)
+}
+
+// EventsForRaw returns the events derived from one raw row, oldest first.
+func (s *Store) EventsForRaw(rawID int64) ([]Row, error) {
+	rows, err := s.db.Query(`SELECT id, raw_id, ts, agent, session_id, cwd, phase, kind, tool_name, target, domain, ok, bytes_in, bytes_out, duration_ms
+FROM events WHERE raw_id = ? ORDER BY id`, rawID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanRows(rows)
+}
+
+func scanRows(rows *sql.Rows) ([]Row, error) {
 	var out []Row
 	for rows.Next() {
 		var r Row
@@ -420,10 +435,13 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	return tx.Commit()
 }
 
-// UsageRow is the model requests of one session and model, summed.
+// UsageRow is the model requests of one session, model and agent name, summed.
+// AgentName is "" for the main loop and the subagent's name for its requests.
 type UsageRow struct {
 	SessionID           string
 	Model               string
+	AgentName           string
+	Service             string
 	Requests            int64
 	CostUSD             float64
 	InputTokens         int64
@@ -432,10 +450,10 @@ type UsageRow struct {
 	CacheCreationTokens int64
 }
 
-// UsageBetween sums api_requests with from <= ts < to per session and model.
+// UsageBetween sums api_requests with from <= ts < to per session, model and agent name.
 func (s *Store) UsageBetween(from, to time.Time) ([]UsageRow, error) {
-	rows, err := s.db.Query(`SELECT session_id, model, COUNT(*), SUM(cost_usd), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(cache_creation_tokens)
-FROM api_requests WHERE ts >= ? AND ts < ? GROUP BY session_id, model ORDER BY session_id, model`, FormatTime(from), FormatTime(to))
+	rows, err := s.db.Query(`SELECT session_id, model, agent_name, MAX(service), COUNT(*), SUM(cost_usd), SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(cache_creation_tokens)
+FROM api_requests WHERE ts >= ? AND ts < ? GROUP BY session_id, model, agent_name ORDER BY session_id, model, agent_name`, FormatTime(from), FormatTime(to))
 	if err != nil {
 		return nil, err
 	}
@@ -443,10 +461,50 @@ FROM api_requests WHERE ts >= ? AND ts < ? GROUP BY session_id, model ORDER BY s
 	var out []UsageRow
 	for rows.Next() {
 		var u UsageRow
-		if err := rows.Scan(&u.SessionID, &u.Model, &u.Requests, &u.CostUSD, &u.InputTokens, &u.OutputTokens, &u.CacheReadTokens, &u.CacheCreationTokens); err != nil {
+		if err := rows.Scan(&u.SessionID, &u.Model, &u.AgentName, &u.Service, &u.Requests, &u.CostUSD, &u.InputTokens, &u.OutputTokens, &u.CacheReadTokens, &u.CacheCreationTokens); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// SessionMeta is what Claude Code's own hooks say about a session.
+type SessionMeta struct {
+	Title string // the last non-empty session_title sent with SessionStart or UserPromptSubmit
+	Model string // the last non-empty model sent with SessionStart
+}
+
+// SessionMeta reads the title and model of each session from the stored hook payloads
+// received with from <= received_at < to. Only three fields are extracted, never the
+// whole payload.
+func (s *Store) SessionMeta(from, to time.Time) (map[string]SessionMeta, error) {
+	rows, err := s.db.Query(`SELECT json_extract(payload,'$.hook_event_name'), json_extract(payload,'$.session_id'), json_extract(payload,'$.session_title'), json_extract(payload,'$.model')
+FROM events_raw
+WHERE agent='claude-code' AND received_at >= ? AND received_at < ?
+AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.hook_event_name') END IN ('SessionStart','UserPromptSubmit')
+ORDER BY id`, FormatTime(from), FormatTime(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]SessionMeta{}
+	for rows.Next() {
+		var event, id, title, model sql.NullString
+		if err := rows.Scan(&event, &id, &title, &model); err != nil {
+			return nil, err
+		}
+		if id.String == "" {
+			continue
+		}
+		m := out[id.String]
+		if title.String != "" {
+			m.Title = title.String
+		}
+		if event.String == "SessionStart" && model.String != "" {
+			m.Model = model.String
+		}
+		out[id.String] = m
 	}
 	return out, rows.Err()
 }

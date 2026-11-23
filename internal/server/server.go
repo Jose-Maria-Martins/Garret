@@ -58,6 +58,7 @@ type Server struct {
 	hosts   map[string]bool
 	queue   chan item
 	done    chan struct{}
+	hub     *hub
 	dropped atomic.Int64
 	started sync.Once
 
@@ -89,7 +90,15 @@ func New(st *store.Store, port int) *Server {
 		hosts: map[string]bool{"127.0.0.1:" + p: true, "localhost:" + p: true},
 		queue: make(chan item, QueueSize),
 		done:  make(chan struct{}),
+		hub:   newHub(),
 	}
+}
+
+func init() {
+	// The registry can map .js to text/plain on Windows, and nosniff would then stop
+	// the browser running the page's scripts.
+	mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
+	mime.AddExtensionType(".css", "text/css; charset=utf-8")
 }
 
 // StartWriter starts the single writer goroutine. Safe to call once.
@@ -138,6 +147,8 @@ func (s *Server) process(it item) {
 	}
 	if err := s.st.InsertEvents(rawID, evs); err != nil {
 		log.Printf("store derived events for raw %d: %v", rawID, err)
+	} else {
+		s.publishRows(rawID, len(evs))
 	}
 	if it.agent == claudecode.Name {
 		s.observe(it.at, evs)
@@ -155,6 +166,31 @@ func (s *Server) processTelemetry(it item) {
 	}
 	if err := s.st.InsertTelemetry(it.at, recs); err != nil {
 		log.Printf("store telemetry: %v", err)
+		return
+	}
+	for _, r := range recs {
+		if r.API != nil {
+			s.hub.publish("usage", []byte("{}"))
+			break
+		}
+	}
+}
+
+// publishRows sends the events derived from one raw row to the open live streams. It
+// runs on the writer goroutine after the insert, and does nothing when nobody listens.
+func (s *Server) publishRows(rawID int64, derived int) {
+	if derived == 0 || !s.hub.active() {
+		return
+	}
+	rows, err := s.st.EventsForRaw(rawID)
+	if err != nil {
+		log.Printf("read derived events for raw %d: %v", rawID, err)
+		return
+	}
+	for _, r := range rows {
+		if data, err := json.Marshal(r); err == nil {
+			s.hub.publish("row", data)
+		}
 	}
 }
 
@@ -166,10 +202,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/day", s.handleDay)
 	mux.HandleFunc("GET /api/raw/{id}", s.handleRaw)
+	mux.HandleFunc("GET /api/live", s.handleLive)
 	web, _ := fs.Sub(webFS, "web")
 	mux.Handle("GET /", http.FileServerFS(web))
-	return s.guard(mux)
+	guarded := s.guard(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		guarded.ServeHTTP(w, r)
+	})
 }
+
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // guard enforces loopback-only, the Host check and read-only /api/.
 func (s *Server) guard(next http.Handler) http.Handler {
@@ -270,6 +316,7 @@ func (s *Server) handleDay(w http.ResponseWriter, r *http.Request) {
 	}
 	sum, err := summary.Day(s.st, day)
 	if err != nil {
+		log.Printf("day summary: %v", err)
 		http.Error(w, "database error", http.StatusInternalServerError)
 		return
 	}
@@ -297,6 +344,19 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// httpServer returns the HTTP server Run uses. Shutdown ends the open live streams,
+// so stopping Garret never waits for a browser tab.
+func (s *Server) httpServer() *http.Server {
+	srv := &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+	}
+	srv.RegisterOnShutdown(s.hub.close)
+	return srv
+}
+
 // Run listens on 127.0.0.1 and serves until ctx is cancelled, then drains the queue.
 func (s *Server) Run(ctx context.Context) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(s.port))
@@ -314,12 +374,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.OnListening != nil {
 		s.OnListening()
 	}
-	srv := &http.Server{
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-	}
+	srv := s.httpServer()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	log.Printf("%s recorder listening on %s", app.Name, ln.Addr())

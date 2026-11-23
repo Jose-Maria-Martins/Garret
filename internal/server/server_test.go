@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -210,19 +211,38 @@ func TestAPIAndDashboard(t *testing.T) {
 }
 
 func TestDashboardNeverUsesInnerHTML(t *testing.T) {
-	data, err := webFS.ReadFile("web/app.js")
+	files, err := fs.Glob(webFS, "web/*.js")
+	if err != nil || len(files) < 3 {
+		t.Fatalf("script files = %v, %v", files, err)
+	}
+	for _, name := range files {
+		data, err := webFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var code []string
+		for _, line := range strings.Split(string(data), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "//") { // comments may mention the rule
+				code = append(code, line)
+			}
+		}
+		for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "setAttribute(\"style\"", "setAttribute('style'"} {
+			if strings.Contains(strings.Join(code, "\n"), bad) {
+				t.Errorf("%s uses %s", name, bad)
+			}
+		}
+	}
+}
+
+func TestDashboardHasNoInlineScriptOrStyle(t *testing.T) {
+	data, err := webFS.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var code []string
-	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "//") { // comments may mention the rule
-			code = append(code, line)
-		}
-	}
-	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
-		if strings.Contains(strings.Join(code, "\n"), bad) {
-			t.Errorf("app.js uses %s", bad)
+	page := strings.ToLower(string(data))
+	for _, bad := range []string{"<style", "style=", "onclick=", "<script>"} {
+		if strings.Contains(page, bad) {
+			t.Errorf("index.html contains %q, which the Content-Security-Policy blocks", bad)
 		}
 	}
 }

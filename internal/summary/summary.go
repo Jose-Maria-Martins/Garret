@@ -39,7 +39,11 @@ type Session struct {
 	// Inventory is what the agent had installed at session start (the stored payload).
 	Inventory json.RawMessage `json:"inventory,omitempty"`
 	// Usage is the model usage of the session, when Claude Code telemetry reported any.
-	Usage *Usage `json:"usage,omitempty"`
+	Usage     *Usage     `json:"usage,omitempty"`
+	Title     string     `json:"title,omitempty"`   // from the session's hooks
+	Surface   string     `json:"surface,omitempty"` // "code-tab", "cli" or "" (unknown)
+	Model     string     `json:"model,omitempty"`   // main model
+	Subagents []Subagent `json:"subagents"`         // oldest first, never null
 }
 
 // Cowork is one Cowork session seen on the day, with the folders it was last connected
@@ -139,10 +143,16 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 	for _, u := range usage {
 		bySession[u.SessionID] = append(bySession[u.SessionID], u)
 	}
+	meta, err := st.SessionMeta(from, to)
+	if err != nil {
+		return DaySummary{}, err
+	}
 	for i := range sum.Sessions {
-		if rs := bySession[sum.Sessions[i].ID]; len(rs) > 0 {
+		rs := bySession[sum.Sessions[i].ID]
+		if len(rs) > 0 {
 			sum.Sessions[i].Usage = usageOf(rs)
 		}
+		addMeta(&sum.Sessions[i], meta[sum.Sessions[i].ID], rs)
 	}
 	for i := range sum.Sessions {
 		inv, err := st.InventoryFor(sum.Sessions[i].ID)
@@ -159,6 +169,13 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 func build(date string, rows []store.Row) DaySummary {
 	sum := DaySummary{Date: date, Usage: usageOf(nil), Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}, Cowork: []Cowork{}}
 	rows, changed := dropMatchedChanges(rows)
+	// Subagent runs need the "before" rows that hideMatchedBefore drops.
+	subRows := map[string][]store.Row{}
+	for _, r := range rows {
+		if r.Kind == "subagent" {
+			subRows[r.SessionID] = append(subRows[r.SessionID], r)
+		}
+	}
 	rows = hideMatchedBefore(rows)
 
 	domains, files, cmds, mcp := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
@@ -167,7 +184,7 @@ func build(date string, rows []store.Row) DaySummary {
 	for _, r := range rows {
 		s := bySession[r.SessionID]
 		if s == nil {
-			s = &Session{ID: r.SessionID, Cwd: r.Cwd, Agent: r.Agent, Start: r.TS}
+			s = &Session{ID: r.SessionID, Cwd: r.Cwd, Agent: r.Agent, Start: r.TS, Subagents: subagentsOf(subRows[r.SessionID])}
 			bySession[r.SessionID] = s
 			order = append(order, r.SessionID)
 		}
