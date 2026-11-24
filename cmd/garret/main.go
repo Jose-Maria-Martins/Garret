@@ -14,6 +14,7 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/app"
 	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/loopback"
+	"github.com/Jose-Maria-Martins/Garret/internal/rewind"
 	"github.com/Jose-Maria-Martins/Garret/internal/server"
 	"github.com/Jose-Maria-Martins/Garret/internal/sources"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
@@ -32,6 +33,7 @@ const usage = `usage: garret <command>
   status [--settings F]          recorder state, hooks, event counts
   today [--date YYYY-MM-DD]      text summary of a day
   rebuild                        derive the events table again from the raw events
+  rewind [--week YYYY-Www]       Agents Wrapped: text summary of an ISO week (default this week)
   prune --dry-run [--full-days N] [--keep-days N]
                                  show what pruning old data would free (changes nothing)
 `
@@ -57,6 +59,8 @@ func main() {
 		err = cmdStatus(os.Args[2:])
 	case "today":
 		err = cmdToday(os.Args[2:])
+	case "rewind":
+		err = cmdRewind(os.Args[2:])
 	case "rebuild":
 		err = cmdRebuild()
 	case "prune":
@@ -272,5 +276,28 @@ func cmdRebuild() error {
 		return err
 	}
 	fmt.Printf("rebuilt events: %d raw events read, %d events written\n", raws, evs)
+	return nil
+}
+
+func cmdRewind(args []string) error {
+	fs := flag.NewFlagSet("rewind", flag.ContinueOnError)
+	week := fs.String("week", "", "ISO week to summarise, YYYY-Www (default the current week)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dir, err := app.DataDir()
+	if err != nil {
+		return err
+	}
+	st, err := store.OpenReadOnly(dir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	w, err := rewind.Week(st, *week, time.Now())
+	if err != nil {
+		return err
+	}
+	rewind.WriteText(os.Stdout, w)
 	return nil
 }

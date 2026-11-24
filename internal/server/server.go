@@ -103,6 +103,8 @@ func init() {
 	mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	mime.AddExtensionType(".css", "text/css; charset=utf-8")
 	mime.AddExtensionType(".svg", "image/svg+xml")
+	mime.AddExtensionType(".woff2", "font/woff2")
+	mime.AddExtensionType(".ogg", "audio/ogg")
 }
 
 // StartWriter starts the single writer goroutine. Safe to call once.
@@ -220,7 +222,7 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // guard enforces loopback-only, the Host check and read-only /api/.
 func (s *Server) guard(next http.Handler) http.Handler {

@@ -433,3 +433,9 @@ func coworkOf(rows []store.Row) []Cowork {
 	}
 	return out
 }
+
+// RangeLite is Range without the per-session inventory, which callers that only count
+// events do not need.
+func RangeLite(st *store.Store, from, to time.Time) (DaySummary, error) {
+	return rangeSummary(st, from, to, false, false)
+}

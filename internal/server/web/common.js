@@ -445,7 +445,7 @@
     }
   }
 
-  const NAMES = ["now", "sessions", "models", "agents", "timeline", "sites", "files", "data"];
+  const NAMES = ["now", "sessions", "models", "agents", "timeline", "sites", "files", "wrapped", "data"];
 
   function parseHash() {
     const h = window.location.hash.replace(/^#/, "");

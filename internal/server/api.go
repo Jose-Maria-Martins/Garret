@@ -9,6 +9,7 @@ import (
 
 	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
+	"github.com/Jose-Maria-Martins/Garret/internal/rewind"
 	"github.com/Jose-Maria-Martins/Garret/internal/sources"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
@@ -79,6 +80,7 @@ func (s *Server) routeAPI(mux *http.ServeMux) {
 		return summary.Files(s.st, from, to, now)
 	}))
 	mux.HandleFunc("GET /api/data", s.handleData)
+	mux.HandleFunc("GET /api/rewind", s.handleRewind)
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -207,4 +209,18 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Inventory = inv
 	writeJSON(w, out)
+}
+
+func (s *Server) handleRewind(w http.ResponseWriter, r *http.Request) {
+	v, err := rewind.Week(s.st, r.URL.Query().Get("week"), time.Now())
+	if errors.Is(err, rewind.ErrBadWeek) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		log.Printf("rewind: %v", err)
+		http.Error(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, v)
 }
