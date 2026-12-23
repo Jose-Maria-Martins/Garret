@@ -89,7 +89,7 @@
       box.append(G.empty("No session matches this filter."));
       return;
     }
-    box.append(G.table([
+    box.append(G.pane(null, { flush: true }, G.table([
       { label: "Folder", key: (s) => G.folder(s.cwd).toLowerCase(), cell: folderCell, cls: "name" },
       { label: "Agent · model", key: (s) => (s.cowork ? "cowork" : s.surface) + s.model, cell: agentCell },
       { label: "Started", key: (s) => s.start, cell: (s) => G.when(s.start), cls: "mono" },
@@ -99,7 +99,7 @@
     ], rows, {
       sort: 2,
       onRow: (s) => { window.location.hash = "#session/" + encodeURIComponent(s.id); },
-    }));
+    })));
   }
 
   async function load() {

@@ -11,18 +11,13 @@
   let seq = 0;
 
   function header() {
-    const card = el("div", "card");
-    const row = el("div", "row");
-    const left = el("div", "left");
-    left.append(G.icon("folder", 16), el("b", "fold tr", G.folder(d.cwd)), G.surfaceBadge(d.surface, d.cowork));
-    if (d.cowork) left.append(el("span", "bd", "model not reported"));
-    else if (d.model) left.append(G.modelBadge(d.model));
+    const head = [G.icon("folder", 16), el("b", "fold tr", G.folder(d.cwd)), G.surfaceBadge(d.surface, d.cowork)];
+    if (d.cowork) head.push(el("span", "bd", "model not reported"));
+    else if (d.model) head.push(G.modelBadge(d.model));
     const facts = [G.when(d.start), G.dur(Date.parse(d.end) - Date.parse(d.start))];
     if (d.usage && d.usage.requests > 0) facts.push(G.money(d.usage.cost_usd));
-    row.append(left, el("span", "mono", facts.join(" · ")));
-    card.append(row);
-    if (!G.pres && d.title) card.append(el("div", "mu tr", d.title));
-    return card;
+    const title = !G.pres && d.title ? [el("div", "mu tr", d.title)] : [];
+    return G.pane(head, { side: el("span", "mono", facts.join(" · ")) }, ...title);
   }
 
   function figures() {
@@ -34,7 +29,7 @@
       ["Tool calls", String(d.tools), d.prompts.filter((p) => p.ts).length + " prompts"],
       ["Files", String(d.files.length), "read, written or changed"],
       ["Sites", String(d.sites.length), "fetched or named"],
-    ], "c5");
+    ], "Figures");
   }
 
   function share() {
@@ -42,9 +37,7 @@
     if (!u || !u.models.length) return null;
     const total = u.models.reduce((n, m) => n + m.cost_usd, 0);
     if (total <= 0) return null;
-    const box = el("div", "card");
     const row = el("div", "row");
-    row.append(el("span", "lb", "Model share"));
     const bar = el("div", "bar grow");
     const parts = [];
     for (const m of u.models) {
@@ -56,8 +49,7 @@
       parts.push(G.modelShort(m.model).split(" ")[0] + " " + Math.round(pct) + "%");
     }
     row.append(bar, el("span", "mu", parts.join(" · ")));
-    box.append(row);
-    return box;
+    return G.pane("Model share", {}, row);
   }
 
   function eventRow(ev) {
@@ -81,8 +73,6 @@
     }
     let n = 0;
     for (const p of d.prompts) {
-      const card = el("div", "pr");
-      const head = el("div", "row");
       let label;
       if (p.ts) {
         n++;
@@ -92,17 +82,17 @@
       }
       const t = el("span", p.ts ? "fold tr" : "mu", label);
       if (!G.pres && p.ts) t.title = p.text;
-      head.append(t, el("span", "mu", p.ts ? G.hhmm(p.ts) + " · " + p.events.length + " events" : p.events.length + " events"));
-      card.append(head);
-      G.showAll(card, p.events, eventRow);
-      box.append(card);
+      const side = el("span", "mu", p.ts ? G.hhmm(p.ts) + " · " + p.events.length + " events" : p.events.length + " events");
+      const rows = el("div");
+      G.showAll(rows, p.events, eventRow);
+      box.append(G.pane([t], { side }, rows));
     }
     return box;
   }
 
   function files() {
     if (!d.files.length) return G.empty("No files read, written or changed.");
-    return G.table([
+    return G.pane(null, { flush: true }, G.table([
       { label: "File", key: (f) => G.path(f.name).toLowerCase(), cell: (f) => {
         const s = el("span", "mono tr", G.path(f.name));
         if (!G.pres) s.title = f.name;
@@ -111,15 +101,15 @@
       { label: "Read", key: (f) => f.reads, cell: (f) => f.reads || "", num: true },
       { label: "Written", key: (f) => f.writes, cell: (f) => f.writes || "", num: true },
       { label: "Changed", key: (f) => f.changes, cell: (f) => f.changes || "", num: true },
-    ], d.files, { sort: 1 });
+    ], d.files, { sort: 1 }));
   }
 
   function sites() {
     if (!d.sites.length) return G.empty("No sites fetched or named in commands.");
-    return G.table([
+    return G.pane(null, { flush: true }, G.table([
       { label: "Site", key: (s) => s.name, cell: (s) => s.name, cls: "mono" },
       { label: "Calls", key: (s) => s.count, cell: (s) => s.count, num: true },
-    ], d.sites, { sort: 1 });
+    ], d.sites, { sort: 1 }));
   }
 
   function commands() {
@@ -131,18 +121,18 @@
       row.append(el("span", "mono tr", c.name), el("span", "mu num", c.count > 1 ? c.count + "x" : ""));
       return row;
     });
-    return box;
+    return G.pane(null, {}, box);
   }
 
   function subagents() {
     if (!d.subagents.length) return G.empty("No subagents ran in this session.");
-    return G.table([
+    return G.pane(null, { flush: true }, G.table([
       { label: "Type", key: (r) => r.type, cell: (r) => r.type },
       { label: "Model", key: (r) => r.model || "", cell: (r) => (r.model ? G.modelBadge(r.model) : "") },
       { label: "What for", key: (r) => r.description || "", cell: (r) => (G.pres ? "" : r.description || ""), cls: "name" },
       { label: "Started", key: (r) => r.start, cell: (r) => G.when(r.start), cls: "mono" },
       { label: "Length", key: (r) => (r.end ? Date.parse(r.end) - Date.parse(r.start) : Infinity), cell: (r) => (r.running ? "running" : r.end ? G.dur(Date.parse(r.end) - Date.parse(r.start), true) : ""), num: true },
-    ], d.subagents, { sort: 3 });
+    ], d.subagents, { sort: 3 }));
   }
 
   function tabs() {

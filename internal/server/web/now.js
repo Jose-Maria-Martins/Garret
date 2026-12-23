@@ -143,16 +143,12 @@
   }
 
   function folderHead(x) {
-    const left = el("div", "left");
-    left.append(G.icon("folder", 16), el("b", "fold tr", G.folder(x.s.cwd)));
-    left.append(...sessionBadges(x));
-    if (!G.pres && G.title(x.s)) left.append(el("span", "mu tr", G.title(x.s)));
-    return left;
+    const head = [G.icon("folder", 16), el("b", "fold tr", G.folder(x.s.cwd)), ...sessionBadges(x)];
+    if (!G.pres && G.title(x.s)) head.push(el("span", "mu tr", G.title(x.s)));
+    return head;
   }
 
   function renderMetrics(d) {
-    const box = $("metrics");
-    box.replaceChildren();
     const u = state.day.usage;
     const byType = new Map();
     for (const r of d.runs) byType.set(r.type, (byType.get(r.type) || 0) + 1);
@@ -164,11 +160,7 @@
       ["Cost (API prices)", hasUsage ? G.money(u.cost_usd) : "–", hasUsage ? u.requests + " requests" : "no telemetry"],
       ["Tool calls", String(d.tools), G.dur(d.activeMs) + " active"],
     ];
-    for (const [label, big, muted] of tiles) {
-      const t = el("div", "tile");
-      t.append(el("span", "lb", label), el("b", "", big), el("span", "mu", muted));
-      box.append(t);
-    }
+    $("metrics").replaceChildren(G.tiles(tiles, "Today"));
   }
 
   // A bar of model shares with its legend text on the right.
@@ -221,24 +213,22 @@
 
   function activeCard(x, now) {
     const s = x.s;
-    const card = el("div", "card");
-    const head = el("div", "row");
+    const body = [];
     const facts = [G.dur(Date.parse(s.end) - Date.parse(s.start))];
     if (s.usage && s.usage.requests > 0) facts.push(G.money(s.usage.cost_usd));
-    head.append(folderHead(x), el("span", "mono", facts.join(" · ")));
-    card.append(head);
+    const side = el("span", "mono", facts.join(" · "));
     if (s.usage) {
       const bar = shareRow(s.usage.models);
-      if (bar) card.append(bar);
+      if (bar) body.push(bar);
     }
-    if ((s.subagents || []).length) card.append(subagentRows(s.subagents, now));
+    if ((s.subagents || []).length) body.push(subagentRows(s.subagents, now));
     if (x.action) {
       const n = el("div", "row nowrow");
       const facts = x.cowork ? x.changes + " file changes" : x.tools + " tools · " + x.sites + " sites";
       n.append(el("span", "mono tr now-text", "Now: " + verb(x.action) + G.target(x.action)), el("span", "mu", facts));
-      card.append(n);
+      body.push(n);
     }
-    return card;
+    return G.pane(folderHead(x), { side }, ...body);
   }
 
   function renderActive(d) {
@@ -380,6 +370,7 @@
   G.views.now = {
     show() {
       state.visible = true;
+      render(); // presentation mode may have changed since this page was last drawn
       fetchDay();
       connect();
       state.poll = setInterval(fetchDay, FALLBACK_MS);

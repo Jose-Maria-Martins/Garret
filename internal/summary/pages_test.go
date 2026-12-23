@@ -203,3 +203,25 @@ func TestAgentsSitesAndFiles(t *testing.T) {
 		t.Errorf("surfaces: %+v", av.Surfaces)
 	}
 }
+
+func TestSessionIsEndedOnlyWhenItsNewestEventIsSessionEnd(t *testing.T) {
+	st := pgStore(t)
+	end := func(sess string, ts time.Time) { pgEvent(t, st, ts, sess, "after", "session_end", "", "", "") }
+	pgEvent(t, st, pgAt(23, 9, 0), "closed", "after", "file_read", "Read", "/p/a.go", "")
+	end("closed", pgAt(23, 9, 5))
+	// Resumed after it ended.
+	end("resumed", pgAt(23, 10, 0))
+	pgEvent(t, st, pgAt(23, 10, 5), "resumed", "after", "file_read", "Read", "/p/a.go", "")
+
+	got, err := summary.Sessions(st, pgAt(23, 12, 0), pgAt(23, 12, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := map[string]bool{}
+	for _, s := range got {
+		ended[s.ID] = s.Ended
+	}
+	if len(got) != 2 || !ended["closed"] || ended["resumed"] {
+		t.Errorf("ended = %v, want only closed", ended)
+	}
+}

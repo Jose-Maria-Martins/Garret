@@ -74,7 +74,7 @@
 
   function chart(evs) {
     const [t0, t1] = span();
-    const W = Math.max(280, (root().clientWidth || 800) - 26); // the card's padding and border
+    const W = Math.max(280, (root().clientWidth || 800) - 30); // the pane's padding and border
     const L = W < 520 ? 84 : 150, R = 16, TOP = 18, LANE = 22, GAP = 6;
     const sessions = day.sessions.slice().sort((a, b) => (a.start < b.start ? -1 : 1));
     const H = TOP + sessions.length * (LANE + GAP) + 4;
@@ -232,9 +232,7 @@
       return;
     }
     box.append(el("p", "note", "One lane per session, one tick per event. Drag across the lanes to zoom, click a tick to see the event."));
-    const card = el("div", "card");
-    card.append(chart(evs), legend());
-    box.append(card);
+    box.append(G.pane("Lanes", {}, chart(evs), legend()));
     if (zoom) {
       const z = el("div", "zoomrow");
       const reset = el("button", "btn", "Reset zoom");
@@ -248,8 +246,7 @@
     }
     const [t0, t1] = span();
     const n = evs.filter((e) => e.t >= t0 && e.t <= t1).length;
-    box.append(el("div", "h", "Events"), el("p", "mu", n + (n === 1 ? " event" : " events")));
-    box.append(list(evs));
+    box.append(G.pane("Events", { note: n + (n === 1 ? " event" : " events") }, list(evs)));
   }
 
   async function load() {

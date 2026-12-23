@@ -1,5 +1,6 @@
 "use strict";
-// Shared helpers, the recording line, presentation mode, the range control and the router.
+// Shared helpers, the sidebar with Recents and Search, the recording line, presentation mode,
+// the range control and the router.
 // Every value from the database is put into the page with textContent, never innerHTML.
 
 (function () {
@@ -145,15 +146,6 @@
 
   G.title = (session) => (G.pres ? "" : session.title || "");
 
-  // The first word of a command, without a path or a leading NAME=value.
-  G.firstWord = (cmd) => {
-    for (const w of String(cmd || "").trim().split(/\s+/)) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) continue;
-      return G.lastSeg(w);
-    }
-    return "";
-  };
-
   // What to show for an event's target. In presentation mode nothing that could
   // identify a project or a person is shown: paths shrink to their last segment,
   // prompts and commands are replaced by their kind.
@@ -194,17 +186,11 @@
   // Surface badge: Code tab, CLI, Cowork, or plain "Claude Code" when unknown.
   G.surfaceName = (surface, cowork) => (cowork ? "Cowork" : { "code-tab": "Code tab", cli: "CLI", cowork: "Cowork" }[surface] || "Claude Code");
 
-  G.surfaceBadge = (surface, cowork) => {
-    const cls = cowork || surface === "cowork" ? "k-agent" : surface === "code-tab" ? "k-web" : surface === "cli" ? "k-shell" : "k-other";
-    return el("span", "bd " + cls, G.surfaceName(surface, cowork));
-  };
+  G.surfaceBadge = (surface, cowork) => el("span", "bd", G.surfaceName(surface, cowork));
 
-  // Model badge, coloured by family: Opus purple, Sonnet green, Haiku amber, others neutral.
-  const FAM_CLASS = { opus: "k-shell", sonnet: "k-read", haiku: "k-agent", other: "" };
-  G.modelBadge = (id, extra, neutral) => {
-    const cls = neutral ? "" : FAM_CLASS[G.family(id)];
-    return el("span", "bd " + cls, G.modelShort(id) + (extra ? " · " + extra : ""));
-  };
+  // Model badge: the family is shown by a small coloured mark, unless neutral.
+  G.modelBadge = (id, extra, neutral) =>
+    el("span", "bd" + (neutral ? "" : " m-" + G.family(id)), G.modelShort(id) + (extra ? " · " + extra : ""));
 
   G.icon = (name, size) => {
     const paths = {
@@ -212,6 +198,20 @@
       corner: "M5 5v6a3 3 0 0 0 3 3h10M14 10l4 4-4 4",
       terminal: "M5 7l5 5-5 5M12 19h7",
       briefcase: "M5 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18",
+      now: "M3 12h4l3 8l4-16l3 8h4",
+      timeline: "M4 18l6-8l5 4l5-8",
+      sessions: "M13 6h8M13 18h8M3 4h6v5H3zM3 15h6v5H3z",
+      agents: "M5 8h14v11H5zM12 8V4M9 13h.01M15 13h.01",
+      models: "M6 6h12v12H6zM10 10h4v4h-4zM3 10h3M3 14h3M18 10h3M18 14h3M10 3v3M14 3v3M10 18v3M14 18v3",
+      sites: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18",
+      files: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
+      wrapped: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M10 8.5v7l6-3.5z",
+      data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
+      chat: "M4 5h16v11H10l-5 4v-4H4z",
+      search: "M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M16 16l4.5 4.5",
+      sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M9 4v16",
+      menu: "M4 7h16M4 12h16M4 17h16",
+      eye: "M3 12c4-7 14-7 18 0c-4 7-14 7-18 0M12 9.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 0 0 0-5.2",
     };
     const s = G.svg("svg", { viewBox: "0 0 24 24", width: String(size || 16), height: String(size || 16), fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ico" });
     s.append(G.svg("path", { d: paths[name] }));
@@ -239,26 +239,53 @@
     return r.json();
   };
 
-  // A page heading: title on the left, a muted line (and the range control) on the right.
+  // A page heading: title on the left, a muted line, and extra (the range control) at the right.
   G.pageHead = (title, sub, extra) => {
     const h = el("div", "phead");
-    const right = el("div", "left");
-    if (sub) right.append(el("span", "mu", sub));
-    if (extra) right.append(extra);
-    h.append(el("h1", "ptitle", title), right);
+    h.append(el("h1", "ptitle", title));
+    if (sub) h.append(el("span", "mu", sub));
+    if (extra) {
+      const end = el("div", "side-end");
+      end.append(extra);
+      h.append(end);
+    }
     return h;
   };
 
-  // Metric tiles: [label, big, muted] each.
-  G.tiles = (list, cls) => {
-    const box = el("div", "tiles" + (cls ? " " + cls : ""));
+  // A panel with a header bar. title is text, a list of nodes, or null for no bar.
+  // opts: {note: muted text, side: node at the right of the bar, flush: no body padding}.
+  G.pane = (title, opts, ...nodes) => {
+    opts = opts || {};
+    const pane = el("section", "pane");
+    if (title !== null && title !== undefined) {
+      const bar = el("div", "ph"), h = el("h2");
+      h.append(...[].concat(title));
+      bar.append(h);
+      if (opts.note) bar.append(el("span", "mu", opts.note));
+      if (opts.side) {
+        opts.side.classList.add("side-end");
+        bar.append(opts.side);
+      }
+      pane.append(bar);
+    }
+    if (nodes.length) {
+      const body = el("div", "pb" + (opts.flush ? " flush" : ""));
+      body.append(...nodes);
+      pane.append(body);
+    }
+    return pane;
+  };
+
+  // Metric tiles, [label, big, muted] each, as the cells of one pane.
+  G.tiles = (list, title) => {
+    const box = el("div", "cells");
     for (const [label, big, muted] of list) {
-      const t = el("div", "tile");
-      t.append(el("span", "lb", label), el("b", "", big));
+      const t = el("div", "cell");
+      t.append(el("h3", "", label), el("b", "", big));
       if (muted !== undefined) t.append(el("span", "mu", muted));
       box.append(t);
     }
-    return box;
+    return G.pane(title, { flush: true }, box);
   };
 
   G.empty = (text) => el("p", "empty", text);
@@ -423,6 +450,219 @@
     });
   };
 
+  // ---- Recents ----
+
+  const RUNNING_MS = 10 * 60 * 1000; // the rule the Now page uses
+  let recentList = [];
+  let recentKey = "";
+
+  async function chatsOfLast(days) {
+    const t = new Date();
+    const from = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (days - 1));
+    const list = await G.api("/api/sessions?from=" + G.localDate(from) + "&to=" + G.localDate(t));
+    return list.sort((a, b) => (a.end < b.end ? 1 : a.end > b.end ? -1 : 0));
+  }
+
+  // The chat's title, or its folder when there is none or in presentation mode.
+  const chatName = (s) => G.title(s) || G.folder(s.cwd);
+
+  const chatHref = (s) => "#session/" + encodeURIComponent(s.id);
+
+  function drawRecents() {
+    const now = Date.now();
+    const rows = recentList.map((s) => [s.id, chatName(s), !s.ended && now - Date.parse(s.end) < RUNNING_MS, chatHref(s)]);
+    const key = JSON.stringify(rows);
+    if (key === recentKey) return;
+    recentKey = key;
+    const box = G.$("recentList");
+    box.replaceChildren();
+    for (const [id, name, running, href] of rows) {
+      const a = el("a");
+      a.href = href;
+      a.title = name;
+      a.dataset.id = id;
+      a.append(G.icon("chat"), el("span", "tr", name));
+      if (running) {
+        const dot = el("i", "livedot");
+        dot.title = "Running";
+        a.append(dot);
+      }
+      box.append(a);
+    }
+    G.$("recents").hidden = !rows.length;
+    markCurrent();
+  }
+
+  G.recent = async () => {
+    try {
+      // A chat that was opened and closed without doing anything is left out.
+      recentList = (await chatsOfLast(7)).filter((s) => s.tools > 0 || s.requests > 0).slice(0, 3);
+    } catch (e) {
+      recentList = [];
+    }
+    drawRecents();
+  };
+
+  // On a session page the chat in Recents is current when listed there, otherwise Sessions is.
+  function markCurrent() {
+    let listed = false;
+    for (const a of G.$("recentList").children) {
+      const on = G.current === "session" && a.dataset.id === G.param;
+      if (on) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+      listed = listed || on;
+    }
+    const navName = G.current !== "session" ? G.current : listed ? "" : "sessions";
+    for (const n of NAMES) {
+      const a = G.$("nav-" + n);
+      if (n === navName) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+  }
+
+  // ---- search ----
+
+  const RESULTS = 12;
+  const CHATS_MS = 60000;
+  let chats = [];
+  let chatsAt = 0;
+  let found = []; // {icon, text, note, href}
+  let at = 0;
+
+  function search() {
+    const q = G.$("palq").value.trim().toLowerCase();
+    let all = [...document.querySelectorAll(".navs a[data-icon]")].map((a) => (
+      { icon: a.dataset.icon, text: a.title, note: "Page", href: a.hash, hay: a.title }));
+    if (q) {
+      all = all.concat(chats.map((s) => {
+        const folder = G.folder(s.cwd);
+        return { icon: "chat", text: chatName(s), note: G.title(s) ? folder : G.when(s.start), href: chatHref(s), hay: G.title(s) + " " + folder };
+      })).filter((x) => x.hay.toLowerCase().includes(q));
+    }
+    found = all.slice(0, RESULTS);
+    at = 0;
+    const box = G.$("pall");
+    box.replaceChildren();
+    found.forEach((x, i) => {
+      const li = el("li");
+      li.id = "pal-" + i;
+      li.setAttribute("role", "option");
+      li.append(G.icon(x.icon), el("span", "tr", x.text), el("span", "n", x.note));
+      li.addEventListener("click", () => pick(i));
+      li.addEventListener("pointermove", () => {
+        if (at === i) return;
+        at = i;
+        markResult();
+      });
+      box.append(li);
+    });
+    G.$("palNone").hidden = found.length > 0;
+    markResult();
+  }
+
+  function markResult() {
+    [...G.$("pall").children].forEach((li, i) => li.setAttribute("aria-selected", i === at ? "true" : "false"));
+    const cur = G.$("pall").children[at];
+    if (cur) {
+      G.$("palq").setAttribute("aria-activedescendant", cur.id);
+      cur.scrollIntoView({ block: "nearest" });
+    } else G.$("palq").removeAttribute("aria-activedescendant");
+  }
+
+  function pick(i) {
+    if (!found[i]) return;
+    G.$("pal").close();
+    window.location.hash = found[i].href;
+  }
+
+  async function openSearch() {
+    const pal = G.$("pal");
+    // The story covers the page and has keys of its own.
+    if (pal.open || document.body.classList.contains("wr-open")) return;
+    closeMenu();
+    G.$("palq").value = "";
+    search();
+    pal.showModal();
+    if (Date.now() - chatsAt < CHATS_MS) return;
+    try {
+      chats = await chatsOfLast(30);
+      chatsAt = Date.now();
+      if (pal.open) search();
+    } catch (e) { /* the pages can still be found */ }
+  }
+
+  // ---- the sidebar ----
+
+  const menuOpen = () => G.$("shell").classList.contains("menu");
+
+  // The drawer of narrow screens.
+  function setMenu(open) {
+    G.$("shell").classList.toggle("menu", open);
+    G.$("burger").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function closeMenu() {
+    if (menuOpen()) setMenu(false);
+  }
+
+  // Folded to icons. The group titles are hidden then, so every group is opened.
+  function setSlim(slim) {
+    G.$("shell").classList.toggle("slim", slim);
+    const label = (slim ? "Expand" : "Collapse") + " sidebar";
+    G.$("fold").title = label;
+    G.$("fold").setAttribute("aria-label", label);
+    if (slim) for (const d of document.querySelectorAll(".grp")) d.open = true;
+  }
+
+  function sidebar() {
+    for (const e of document.querySelectorAll("[data-icon]")) e.prepend(G.icon(e.dataset.icon));
+    let slim = false;
+    try { slim = window.localStorage.getItem("garret.sidebar") === "slim"; } catch (e) { /* the page works without it */ }
+    setSlim(slim);
+    G.$("fold").addEventListener("click", () => {
+      const next = !G.$("shell").classList.contains("slim");
+      setSlim(next);
+      try { window.localStorage.setItem("garret.sidebar", next ? "slim" : "wide"); } catch (e) { /* not remembered */ }
+      // The timeline draws to the width it has.
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    G.$("burger").addEventListener("click", () => setMenu(!menuOpen()));
+    G.$("side").addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
+    // A click outside only closes the drawer; it does not reach what is under the shade.
+    document.addEventListener("click", (e) => {
+      if (!menuOpen() || G.$("side").contains(e.target) || G.$("burger").contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+    }, true);
+
+    G.$("find").addEventListener("click", openSearch);
+    G.$("palq").addEventListener("input", search);
+    G.$("palq").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!found.length) return;
+        at = (at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+        markResult();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        pick(at);
+      }
+    });
+    // The dialog has no padding, so a click that hits it is on the backdrop.
+    G.$("pal").addEventListener("click", (e) => { if (e.target === G.$("pal")) G.$("pal").close(); });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openSearch();
+      } else if (e.key === "Escape" && menuOpen()) {
+        closeMenu();
+        G.$("burger").focus();
+      }
+    });
+  }
+
   // "Recording" line: green dot while /api/status answers, grey otherwise.
   G.renderRec = (answering) => {
     if (answering !== undefined) G.answering = answering;
@@ -469,29 +709,29 @@
     if (G.current && G.views[G.current]) G.views[G.current].hide();
     G.current = p.name;
     G.param = p.param;
-    const navName = p.name === "session" ? "sessions" : p.name;
     for (const n of NAMES.concat(["session"])) {
       G.$("view-" + n).hidden = n !== p.name;
     }
-    for (const n of NAMES) {
-      const a = G.$("nav-" + n);
-      if (n === navName) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
-    }
+    markCurrent();
     window.scrollTo(0, 0);
     if (G.views[p.name]) G.views[p.name].show(p.param);
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    sidebar();
     const box = G.$("pres");
-    box.checked = G.pres;
-    document.body.classList.toggle("presenting", G.pres);
-    box.addEventListener("change", () => {
-      G.pres = box.checked;
+    const showPres = () => {
+      box.setAttribute("aria-pressed", G.pres ? "true" : "false");
       document.body.classList.toggle("presenting", G.pres);
+    };
+    showPres();
+    box.addEventListener("click", () => {
+      G.pres = !G.pres;
+      showPres();
       try {
         window.localStorage.setItem("garret.presentation", G.pres ? "1" : "0");
       } catch (e) { /* not remembered */ }
+      drawRecents();
       const v = G.views[G.current];
       if (v) v.rerender();
     });
@@ -500,5 +740,7 @@
     setInterval(() => G.renderRec(), 5000);
     window.addEventListener("hashchange", route);
     route();
+    G.recent();
+    setInterval(() => { if (!document.hidden) G.recent(); }, 60000);
   });
 })();

@@ -111,16 +111,10 @@
       ["Written", String(w), "by an agent"],
       ["Read", String(r), "by an agent"],
       ["Changed by commands", String(c), "no agent write"],
-    ]));
-    const head = el("div", "row");
-    head.append(el("span", "mu", "Grouped by folder"), sorter());
-    box.append(head);
-    const list = el("div");
-    for (const g of groups()) list.append(group(g));
-    box.append(list);
+    ], "Files touched"));
+    box.append(G.pane("Grouped by folder", { side: sorter() }, ...groups().map(group)));
     if (!G.pres) {
-      box.append(el("div", "h", "Commands"));
-      box.append(data.commands.length ? commands() : G.empty("No commands run in this range."));
+      box.append(G.pane("Commands", {}, data.commands.length ? commands() : G.empty("No commands run in this range.")));
     }
   }
 

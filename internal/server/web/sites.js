@@ -19,7 +19,7 @@
   function visitsCell(s, max) {
     const box = el("div", "left");
     const bar = el("div", "bar grow");
-    const seg = el("span", "bg-web");
+    const seg = el("span", "bg-one");
     seg.style.width = (max > 0 ? (s.visits / max) * 100 : 0) + "%";
     bar.append(seg);
     box.append(bar, el("span", "mono", String(s.visits)));
@@ -63,11 +63,10 @@
       ["Sites", String(data.sites.length), "fetched or named in commands"],
       ["Visits", String(data.sites.reduce((n, s) => n + s.visits, 0)), ""],
       ["New this week", String(fresh), "first seen in the last 7 days"],
-    ], "c3"));
-    if (data.sites.length) box.append(sitesTable());
+    ], "Totals"));
+    if (data.sites.length) box.append(G.pane("Sites", { flush: true }, sitesTable()));
     if (!G.pres) {
-      box.append(el("div", "h", "Searches"));
-      box.append(data.searches.length ? searches() : G.empty("No web searches in this range."));
+      box.append(G.pane("Searches", {}, data.searches.length ? searches() : G.empty("No web searches in this range.")));
     }
   }
 

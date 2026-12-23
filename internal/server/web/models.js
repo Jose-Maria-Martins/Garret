@@ -25,12 +25,12 @@
       ["Requests", String(t.requests), has ? G.money(t.cost_usd / t.requests) + " per request" : "no telemetry"],
       ["Tokens", has ? G.kfmt(tokens) : "–", has ? G.kfmt(t.output_tokens) + " output" : ""],
       ["Cache hit", has ? G.cacheHit(t) + "%" : "–", "of input tokens"],
-    ]);
+    ], "Usage");
   }
 
   // Stacked bars: one per day, a segment per model, sized by cost.
   function chart() {
-    const W = 640, H = 200, L = 46, B = 22, T = 8, R = 6;
+    const W = 640, H = 200, L = 60, B = 22, T = 8, R = 6;
     const days = data.days;
     let max = 0;
     for (const d of days) max = Math.max(max, d.models.reduce((n, m) => n + m.cost_usd, 0));
@@ -90,7 +90,6 @@
     }
     const total = main + sub;
     if (total <= 0) return null;
-    const card = el("div", "card");
     const bar = el("div", "bar");
     const a = el("span", "bg-read");
     a.style.width = (main / total) * 100 + "%";
@@ -99,8 +98,7 @@
     bar.append(a, b);
     const row = el("div", "row");
     row.append(el("span", "lb", "Main loop " + G.money(main) + " (" + Math.round((main / total) * 100) + "%)"), el("span", "lb", "Subagents " + G.money(sub) + " (" + Math.round((sub / total) * 100) + "%)"));
-    card.append(row, bar);
-    return card;
+    return G.pane("Main loop and subagents", {}, row, bar);
   }
 
   function perModel() {
@@ -136,12 +134,10 @@
       return;
     }
     box.append(tiles());
-    const c = el("div", "card");
-    c.append(el("div", "h first", "Cost per day"), chart(), legend());
-    box.append(c);
+    box.append(G.pane("Cost per day", {}, chart(), legend()));
     const s = split();
-    if (s) box.append(el("div", "h", "Main loop and subagents"), s);
-    box.append(el("div", "h", "Each model"), perModel());
+    if (s) box.append(s);
+    box.append(G.pane("Each model", { flush: true }, perModel()));
     box.append(el("p", "note", "Figures from Claude Code telemetry. Cowork does not report its model."));
   }
 

@@ -19,42 +19,70 @@
 <script src="/data.js" defer></script>
 </head>
 <body>
-<div class="shell">
-  <nav class="nav" aria-label="Main">
-    <div class="brand"><img src="/logo.svg" alt="" width="24" height="24">Garret</div>
-    <a href="#now" id="nav-now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8l4-16l3 8h4"/></svg><span>Now</span></a>
-    <a href="#sessions" id="nav-sessions"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h8M13 9h5M13 15h8M13 19h5"/><rect x="3" y="4" width="6" height="6" rx="1"/><rect x="3" y="14" width="6" height="6" rx="1"/></svg><span>Sessions</span></a>
-    <a href="#models" id="nav-models"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M9 9h6v6H9zM3 10h2M3 14h2M10 3v2M14 3v2M21 10h-2M21 14h-2M14 21v-2M10 21v-2"/></svg><span>Models</span></a>
-    <a href="#agents" id="nav-agents"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="13" rx="2"/><path d="M12 7V4M9 13h.01M15 13h.01M9.5 16.5h5M3 12v3M21 12v3"/></svg><span>Agents</span></a>
-    <a href="#timeline" id="nav-timeline"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l6-8l5 4l5-8"/><circle cx="4" cy="18" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15" cy="14" r="1"/><circle cx="20" cy="6" r="1"/></svg><span>Timeline</span></a>
-    <a href="#sites" id="nav-sites"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg><span>Sites</span></a>
-    <a href="#files" id="nav-files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/></svg><span>Files</span></a>
-    <a href="#wrapped" id="nav-wrapped"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg><span>Wrapped</span></a>
-    <a href="#data" id="nav-data"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6a8 3 0 0 0 16 0V6M4 12v6a8 3 0 0 0 16 0v-6"/></svg><span>Data</span></a>
-  </nav>
-  <div class="main">
-    <div class="topline">
-      <div id="rec" title="Is the recorder answering?"><i id="dot"></i><span id="recLabel">Recording</span> <span id="recText" class="mu">checking...</span></div>
-      <label class="pres"><input type="checkbox" id="pres"> Presentation mode</label>
+<div class="shell" id="shell">
+  <header class="topbar">
+    <button type="button" class="iconbtn" id="burger" data-icon="menu" aria-label="Open menu" aria-controls="side" aria-expanded="false"></button>
+    <img src="/logo.svg" alt="" width="24" height="24">Garret
+  </header>
+  <nav class="side" id="side" aria-label="Main">
+    <div class="brand">
+      <img src="/logo.svg" alt="" width="24" height="24"><span>Garret</span>
+      <button type="button" class="iconbtn" id="fold" data-icon="sidebar" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
     </div>
-
+    <button type="button" class="find" id="find" data-icon="search" aria-label="Search, Ctrl K" title="Search"><span>Search</span><kbd>Ctrl K</kbd></button>
+    <div class="navs">
+      <details open class="grp" id="recents" hidden>
+        <summary>Recents</summary>
+        <div id="recentList"></div>
+      </details>
+      <details open class="grp">
+        <summary>Live</summary>
+        <div>
+          <a href="#now" id="nav-now" title="Now" data-icon="now"><span>Now</span></a>
+          <a href="#timeline" id="nav-timeline" title="Timeline" data-icon="timeline"><span>Timeline</span></a>
+        </div>
+      </details>
+      <details open class="grp">
+        <summary>Explore</summary>
+        <div>
+          <a href="#sessions" id="nav-sessions" title="Sessions" data-icon="sessions"><span>Sessions</span></a>
+          <a href="#agents" id="nav-agents" title="Agents" data-icon="agents"><span>Agents</span></a>
+          <a href="#models" id="nav-models" title="Models" data-icon="models"><span>Models</span></a>
+          <a href="#sites" id="nav-sites" title="Sites" data-icon="sites"><span>Sites</span></a>
+          <a href="#files" id="nav-files" title="Files" data-icon="files"><span>Files</span></a>
+          <a href="#wrapped" id="nav-wrapped" title="Wrapped" data-icon="wrapped"><span>Wrapped</span></a>
+        </div>
+      </details>
+      <details open class="grp">
+        <summary>Settings</summary>
+        <div>
+          <a href="#data" id="nav-data" title="Data" data-icon="data"><span>Data</span></a>
+        </div>
+      </details>
+    </div>
+    <button type="button" class="pres" id="pres" data-icon="eye" aria-pressed="false" title="Presentation mode"><span>Presentation mode</span><i aria-hidden="true"></i></button>
+    <div class="rec" id="rec" title="Is the recorder answering?"><i id="dot"></i><span><span id="recLabel">Recording</span> <span id="recText" class="mu">checking...</span></span></div>
+  </nav>
+  <main class="main">
     <section id="view-now" hidden aria-label="Now">
       <p id="nowMsg" class="mu" role="status"></p>
       <p id="nowEmpty" class="empty" hidden>No events yet. Run a Claude Code session and it appears here live.</p>
       <div id="nowBody">
-        <div id="metrics" class="tiles"></div>
+        <div id="metrics"></div>
         <h2 class="h">Active sessions <span class="mu">newest first</span></h2>
         <div id="active"></div>
-        <div id="earlierBox" hidden>
-          <h2 class="h">Earlier today</h2>
-          <div id="earlier"></div>
-        </div>
+        <section id="earlierBox" class="pane" hidden>
+          <div class="ph"><h2>Earlier today</h2></div>
+          <div id="earlier" class="pb flush"></div>
+        </section>
         <div class="two">
-          <section class="card"><h2 class="h first">Models today</h2><div id="models"></div></section>
-          <section class="card"><h2 class="h first">Agents today</h2><div id="agents"></div></section>
+          <section class="pane"><div class="ph"><h2>Models today</h2></div><div id="models" class="pb"></div></section>
+          <section class="pane"><div class="ph"><h2>Agents today</h2></div><div id="agents" class="pb"></div></section>
         </div>
-        <h2 class="h">Live <a class="link" href="#timeline">Full timeline</a></h2>
-        <div id="liveList"></div>
+        <section class="pane">
+          <div class="ph"><h2>Live</h2><a class="side-end" href="#timeline">Full timeline</a></div>
+          <div id="liveList" class="pb list"></div>
+        </section>
       </div>
     </section>
 
@@ -67,7 +95,12 @@
     <section id="view-files" hidden aria-label="Files"></section>
     <section id="view-wrapped" hidden aria-label="Agents Wrapped"></section>
     <section id="view-data" hidden aria-label="Data"></section>
-  </div>
+  </main>
 </div>
+<dialog id="pal" aria-label="Search">
+  <input id="palq" type="text" placeholder="Search chats and pages" aria-label="Search chats and pages" role="combobox" aria-expanded="true" aria-controls="pall" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+  <ul id="pall" role="listbox" aria-label="Results"></ul>
+  <p id="palNone" class="none" role="status" hidden>Nothing found. Try part of a chat title, folder or page name.</p>
+</dialog>
 </body>
 </html>

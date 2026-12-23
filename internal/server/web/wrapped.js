@@ -1503,17 +1503,16 @@
 
     const empty = !(data.moves >= 1);
     const cards = buildCards(data, screenShare());
-    const hero = el("div", "card wr-intro");
+    const hero = el("div", "wr-intro");
     const play = el("button", "btn wr-play", "Play");
     play.type = "button";
     play.disabled = empty || !cards.length;
     play.addEventListener("click", () => openStory());
     hero.append(play);
     hero.append(el("p", "mu wr-cards", empty ? "Nothing recorded this week." : "Cards: " + cards.map((c) => CARD_NAMES[c.id] || c.id).join(", ") + "."));
-    box.append(hero);
+    box.append(G.pane(null, {}, hero));
 
-    const sc = el("div", "card");
-    sc.append(el("h2", "h first", "Share settings"));
+    const sc = el("div");
     for (const [key, label] of SHARE_LABELS) {
       const l = el("label", "wr-check");
       const cb = el("input");
@@ -1529,7 +1528,7 @@
       sc.append(l);
     }
     sc.append(el("p", "note", "Saved pictures and videos always follow these. The story on screen follows them too while Presentation mode is on. Nothing is uploaded."));
-    box.append(sc);
+    box.append(G.pane("Share settings", {}, sc));
 
     box.append(el("p", "note", CREDITS));
   }

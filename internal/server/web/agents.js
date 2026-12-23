@@ -20,11 +20,8 @@
     const box = el("div", "three");
     for (const s of data.surfaces) {
       const [name, icon] = SURFACES[s.surface] || SURFACES[""];
-      const card = el("div", "card");
-      const left = el("div", "left");
-      left.append(G.icon(icon, 16), el("span", "", name));
-      card.append(left, el("div", "fold num", String(s.sessions) + (s.sessions === 1 ? " session" : " sessions")));
-      box.append(card);
+      const count = el("div", "fold num", String(s.sessions) + (s.sessions === 1 ? " session" : " sessions"));
+      box.append(G.pane([G.icon(icon, 16), el("span", "", name)], {}, count));
     }
     return box;
   }
@@ -42,15 +39,15 @@
   function mcp() {
     const box = el("div");
     G.showAll(box, data.mcp, (m) => {
-      const card = el("div", "card");
+      const item = el("div", "line");
       const row = el("div", "row");
       const left = el("div", "left");
       left.append(el("b", "fold tr", m.server), el("span", "bd", "mcp"));
       row.append(left, el("span", "mono", m.calls + (m.calls === 1 ? " call" : " calls")));
-      card.append(row);
+      item.append(row);
       const tools = m.tools.map((t) => t.name + (t.count > 1 ? " " + t.count : "")).join(" · ");
-      card.append(el("div", "mu tr", "last " + G.when(m.last) + (tools ? " · " + tools : "")));
-      return card;
+      item.append(el("div", "mu tr", "last " + G.when(m.last) + (tools ? " · " + tools : "")));
+      return item;
     });
     return box;
   }
@@ -68,16 +65,14 @@
       ["Subagent runs", String(runs), data.subagents.length + " types"],
       ["MCP servers", String(data.mcp.length), "called"],
       ["MCP calls", String(calls), ""],
-    ]));
+    ], "Activity"));
     if (!sessions) {
       box.append(G.empty("No agent activity in this range. Install the hooks with garret install claude-code, then use Claude Code."));
       return;
     }
     box.append(surfaces());
-    box.append(el("div", "h", "Subagents"));
-    box.append(data.subagents.length ? subagents() : G.empty("No subagents ran in this range."));
-    box.append(el("div", "h", "MCP servers"));
-    box.append(data.mcp.length ? mcp() : G.empty("No MCP calls in this range."));
+    box.append(G.pane("Subagents", { flush: true }, data.subagents.length ? subagents() : G.empty("No subagents ran in this range.")));
+    box.append(G.pane("MCP servers", {}, data.mcp.length ? mcp() : G.empty("No MCP calls in this range.")));
   }
 
   async function load() {

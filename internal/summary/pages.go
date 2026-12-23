@@ -66,6 +66,7 @@ type Info struct {
 	Files     int            `json:"files"`
 	Subagents int            `json:"subagents"`
 	Cowork    bool           `json:"cowork"`
+	Ended     bool           `json:"ended"` // the newest event is session_end
 	Mix       map[string]int `json:"mix"`
 }
 
@@ -75,6 +76,7 @@ func infoOf(s Session, cowork bool) Info {
 	if s.Usage != nil {
 		in.CostUSD, in.Requests = s.Usage.CostUSD, s.Usage.Requests
 	}
+	in.Ended = len(s.Events) > 0 && s.Events[0].Kind == "session_end" // events are newest first
 	domains, files := map[string]bool{}, map[string]bool{}
 	for _, r := range s.Events {
 		if isToolCall(r) {

@@ -36,32 +36,28 @@
 
   function keeping() {
     const d = data.data, p = data.prune;
-    const card = el("div", "card");
+    const rows = el("div");
     const line = (label, value) => {
       const row = el("div", "row line");
       row.append(el("span", "lb", label), el("span", "mono", value));
       return row;
     };
-    card.append(
+    rows.append(
       line("Database", G.bytes(d.db_bytes)),
       line("Write-ahead log", G.bytes(d.wal_bytes)),
       line("Full detail since", d.full_since ? G.when(d.full_since) : "no events yet"),
       line("Events since", d.events_since ? G.when(d.events_since) : "no events yet"),
     );
     const plan = el("p", "note", "Pruning is not running yet. This is a preview of what it would do with full detail for 30 days and daily totals for 365 days: it would free about " + G.bytes(p.freed) + " (" + G.bytes(p.db_before) + " now, about " + G.bytes(p.db_after) + " after), rolling up " + p.days + " days.");
-    card.append(plan);
-    return card;
+    rows.append(plan);
+    return G.pane("Keeping", {}, rows);
   }
 
   function list(title, items, draw) {
-    const card = el("div", "card");
-    card.append(el("div", "lb", title));
-    if (!items.length) {
-      card.append(el("span", "mu", "none"));
-      return card;
-    }
-    G.showAll(card, items, draw);
-    return card;
+    const rows = el("div");
+    if (!items.length) rows.append(el("span", "mu", "none"));
+    else G.showAll(rows, items, draw);
+    return G.pane(title, {}, rows);
   }
 
   function inventory() {
@@ -97,10 +93,10 @@
       ["Database", G.bytes(data.data.db_bytes), "on this computer only"],
       ["Events", String(c.events), String(c.raw_events) + " raw"],
       ["Recording since", c.first_event ? G.shortDate(c.first_event) : "–", c.last_event ? "last " + G.ago(c.last_event) : "nothing yet"],
-    ], "c3"));
+    ], "Recording"));
     box.append(el("p", "note", "Garret only listens. It never blocks or changes what an agent does, and it sends nothing off this computer."));
-    box.append(el("div", "h", "Sources"), sources());
-    box.append(el("div", "h", "Keeping"), keeping());
+    box.append(G.pane("Sources", {}, sources()));
+    box.append(keeping());
     box.append(el("div", "h", "Installed for agents"), inventory());
   }
 
