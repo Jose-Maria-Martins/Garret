@@ -80,6 +80,17 @@ func baseName(p string) string {
 	return p
 }
 
+var workspace = regexp.MustCompile(`[/\\]scratch-workspaces[/\\](?:.*[/\\])?scratch-[^/\\]+`)
+
+// folderOf names the project folder of a cwd. The Claude app gives a chat started
+// without a folder a workspace of its own, whose name says nothing.
+func folderOf(cwd string) string {
+	if workspace.MatchString(cwd) {
+		return "No folder"
+	}
+	return baseName(cwd)
+}
+
 // ---- sites ----
 
 var publicDomains = []string{

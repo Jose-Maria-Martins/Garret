@@ -132,9 +132,9 @@ func Day(st *store.Store, t time.Time) (DaySummary, error) {
 
 // Range builds the summary for the local calendar days from the one containing from to
 // the one containing to, both inclusive. Date is the first day. A session that spans the
-// edge of the range is cut at it; Sessions and Detail give whole sessions.
+// edge of the range is cut at it.
 func Range(st *store.Store, from, to time.Time) (DaySummary, error) {
-	return rangeSummary(st, from, to, false, true)
+	return rangeSummary(st, from, to, true)
 }
 
 // dayStart is local midnight of the day containing t.
@@ -142,10 +142,9 @@ func dayStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
-// rangeSummary builds a DaySummary over whole local days. With whole, a session that has
-// events outside the range is read in full, so its start, end, cost and tools are the
-// session's own. With inventory, each session carries what was installed at its start.
-func rangeSummary(st *store.Store, from, to time.Time, whole, inventory bool) (DaySummary, error) {
+// rangeSummary builds a DaySummary over whole local days. With inventory, each session
+// carries what was installed at its start.
+func rangeSummary(st *store.Store, from, to time.Time, inventory bool) (DaySummary, error) {
 	lo := dayStart(from)
 	hi := dayStart(to).AddDate(0, 0, 1)
 	rows, err := st.EventsBetween(lo, hi)
@@ -156,64 +155,13 @@ func rangeSummary(st *store.Store, from, to time.Time, whole, inventory bool) (D
 	if err != nil {
 		return DaySummary{}, err
 	}
-	metaFrom := lo
-	if whole {
-		// Sessions that began before the range or go on after it are read in full.
-		spans, err := st.SessionSpans(lo, hi)
-		if err != nil {
-			return DaySummary{}, err
-		}
-		edge := map[string]bool{}
-		loS, hiS := store.FormatTime(lo), store.FormatTime(hi)
-		for id, sp := range spans {
-			if sp.Start < loS || sp.End >= hiS {
-				edge[id] = true
-				if t, err := time.Parse(store.TimeFormat, sp.Start); err == nil && t.Before(metaFrom) {
-					metaFrom = t.Add(-time.Minute)
-				}
-			}
-		}
-		if len(edge) > 0 {
-			kept := rows[:0:0]
-			for _, r := range rows {
-				if !edge[r.SessionID] {
-					kept = append(kept, r)
-				}
-			}
-			keptUsage := usage[:0:0]
-			for _, u := range usage {
-				if !edge[u.SessionID] {
-					keptUsage = append(keptUsage, u)
-				}
-			}
-			for id := range edge {
-				more, err := st.EventsForSession(id)
-				if err != nil {
-					return DaySummary{}, err
-				}
-				kept = append(kept, more...)
-				us, err := st.UsageForSession(id)
-				if err != nil {
-					return DaySummary{}, err
-				}
-				keptUsage = append(keptUsage, us...)
-			}
-			sort.SliceStable(kept, func(i, j int) bool {
-				if kept[i].TS != kept[j].TS {
-					return kept[i].TS < kept[j].TS
-				}
-				return kept[i].ID < kept[j].ID
-			})
-			rows, usage = kept, keptUsage
-		}
-	}
 	sum := build(lo.Format("2006-01-02"), rows)
 	sum.Usage = usageOf(usage)
 	bySession := map[string][]store.UsageRow{}
 	for _, u := range usage {
 		bySession[u.SessionID] = append(bySession[u.SessionID], u)
 	}
-	meta, err := st.SessionMeta(metaFrom, hi)
+	meta, err := st.SessionMeta(lo, hi)
 	if err != nil {
 		return DaySummary{}, err
 	}
@@ -241,7 +189,7 @@ func rangeSummary(st *store.Store, from, to time.Time, whole, inventory bool) (D
 
 func build(date string, rows []store.Row) DaySummary {
 	sum := DaySummary{Date: date, Usage: usageOf(nil), Sessions: []Session{}, Domains: []Named{}, FilesWritten: []Named{}, FilesChanged: []Named{}, Commands: []Named{}, MCP: []Named{}, Cowork: []Cowork{}}
-	rows, changed := dropMatchedChanges(rows)
+	rows, changed := DropMatchedChanges(rows)
 	// Subagent runs need the "before" rows that hideMatchedBefore drops.
 	subRows := map[string][]store.Row{}
 	for _, r := range rows {
@@ -364,11 +312,11 @@ func pathKey(p string) string {
 	return p
 }
 
-// dropMatchedChanges removes file_change rows that match a claude-code file_write of
+// DropMatchedChanges removes file_change rows that match a claude-code file_write of
 // the same path within matchWindow (they are the agent's own writes, already shown)
 // and counts the rest per target (a rename counts as "old -> new"). A rename is
 // matched by its new path.
-func dropMatchedChanges(rows []store.Row) ([]store.Row, map[string]int) {
+func DropMatchedChanges(rows []store.Row) ([]store.Row, map[string]int) {
 	writes := map[string][]time.Time{}
 	for _, r := range rows {
 		if r.Kind == "file_write" && r.Agent == "claude-code" {
@@ -437,5 +385,5 @@ func coworkOf(rows []store.Row) []Cowork {
 // RangeLite is Range without the per-session inventory, which callers that only count
 // events do not need.
 func RangeLite(st *store.Store, from, to time.Time) (DaySummary, error) {
-	return rangeSummary(st, from, to, false, false)
+	return rangeSummary(st, from, to, false)
 }

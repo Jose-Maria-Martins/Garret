@@ -1,93 +1,10 @@
 "use strict";
-// The Sites view: the domains agents fetched pages from, and the searches they ran.
-// Every value from the database is put into the page with textContent, never innerHTML.
-
-(function () {
-  const G = window.Garret;
-  const el = G.el;
-  const root = () => G.$("view-sites");
-  let data = null;
-  let seq = 0;
-
-  function siteCell(s) {
-    const box = el("span", "left");
-    box.append(el("span", "mono tr", s.domain));
-    if (s.new) box.append(el("span", "bd k-web", "New this week"));
-    return box;
-  }
-
-  function visitsCell(s, max) {
-    const box = el("div", "left");
-    const bar = el("div", "bar grow");
-    const seg = el("span", "bg-one");
-    seg.style.width = (max > 0 ? (s.visits / max) * 100 : 0) + "%";
-    bar.append(seg);
-    box.append(bar, el("span", "mono", String(s.visits)));
-    return box;
-  }
-
-  function sitesTable() {
-    const max = data.sites.reduce((n, s) => Math.max(n, s.visits), 0);
-    const cols = [
-      { label: "Site", key: (s) => s.domain, cell: siteCell, cls: "name" },
-      { label: "Visits", key: (s) => s.visits, cell: (s) => visitsCell(s, max), cls: "bars" },
-      { label: "Sessions", key: (s) => s.sessions, cell: (s) => s.sessions, num: true },
-    ];
-    if (!G.pres) cols.push({ label: "Searches", key: (s) => s.searches, cell: (s) => s.searches || "", num: true });
-    cols.push({ label: "Last", key: (s) => s.last, cell: (s) => G.when(s.last), cls: "mono" });
-    return G.table(cols, data.sites, { sort: 1 });
-  }
-
-  function searches() {
-    const box = el("div");
-    G.showAll(box, data.searches, (q) => {
-      const row = el("div", "row line");
-      row.append(el("span", "tr", q.query), el("span", "mu num", (q.count > 1 ? q.count + "x · " : "") + G.when(q.last)));
-      return row;
-    });
-    return box;
-  }
-
-  function render() {
-    if (!data) return;
-    const box = root();
-    box.replaceChildren();
-    box.append(G.pageHead("Sites", G.rangeName(), G.rangeBar()));
-    box.append(el("p", "note", "Pages agents fetched and searches they ran. Only the site name is shown in presentation mode."));
-    if (!data.sites.length && !data.searches.length) {
-      box.append(G.empty("No sites in this range. Pages an agent fetches, and sites named in its commands, appear here."));
-      return;
-    }
-    const fresh = data.sites.filter((s) => s.new).length;
-    box.append(G.tiles([
-      ["Sites", String(data.sites.length), "fetched or named in commands"],
-      ["Visits", String(data.sites.reduce((n, s) => n + s.visits, 0)), ""],
-      ["New this week", String(fresh), "first seen in the last 7 days"],
-    ], "Totals"));
-    if (data.sites.length) box.append(G.pane("Sites", { flush: true }, sitesTable()));
-    if (!G.pres) {
-      box.append(G.pane("Searches", {}, data.searches.length ? searches() : G.empty("No web searches in this range.")));
-    }
-  }
-
-  async function load() {
-    const my = ++seq;
-    root().replaceChildren(G.empty("Loading..."));
-    try {
-      const q = await G.rangeQuery();
-      const d = await G.api("/api/sites?" + q);
-      if (my !== seq) return;
-      data = d;
-      render();
-    } catch (e) {
-      if (my !== seq) return;
-      root().replaceChildren(G.empty("Could not load the sites: " + e.message));
-    }
-  }
-
-  G.views.sites = {
-    show: load,
-    hide() { seq++; },
-    rerender: render,
-  };
-})();
+let sitePick = "all", fSort = "used"; const fOpen = new Set();
+function sitesPage() {
+  const g = pageTop("Sites", spanSeg()), web = STEPS.filter((s) => s.k === "web"), st = web.filter(inSpan), vis = st.filter((s) => s.site), first = new Map(); for (const s of web) if (s.site && !(first.get(s.site) <= s.t)) first.set(s.site, s.t); const isNew = (x) => stepAgo({ t: first.get(x) }) < 10080;
+  const all = groupBy(vis, (s) => s.site).sort((a, b) => b[1].length - a[1].length), list = sitePick === "new" ? all.filter(([x]) => isNew(x)) : all, top = all[0] ? all[0][1].length : 1, q = groupBy(st.filter((s) => s.q), (s) => s.q).sort((a, b) => Math.max(...b[1].map((s) => s.t)) - Math.max(...a[1].map((s) => s.t)));
+  g.append(cellsPane("Totals", [["Sites", whole(all.length), PERIOD()], ["Pages opened", whole(vis.length), "by an agent"], ["Searches", whole(st.length - vis.length), plural(q.length, "different one")], ["First time", whole(all.filter(([x]) => isNew(x)).length), "never opened before this week"]])); const low = el("div", "split");
+  const open = ([x, l], b) => { closePanel(); openPanel(x, [`First opened ${ago(stepAgo({ t: first.get(x) }))}`], (p) => { facts(p, [[l.length, "Pages"], [new Set(l.map((s) => s.c)).size, "Chats"], [new Set(l.map((s) => s.c.p)).size, "Projects"]]); p.append(el("h3", "", "Which chats opened it")); const cs = groupBy(l, (s) => s.c).sort((a, z) => z[1].length - a[1].length); for (const [c, z] of cs.slice(0, 12)) item(p, "chat", c.name + ", " + c.p.name, z.length, () => openChatPage(c), cs[0][1].length); rest(p, cs.length - 12); }); opener = b; };
+  low.append(pane("Sites", list.length ? [grid([["Site", "wide", ([x]) => { const s = el("span", "", x); if (isNew(x)) s.append(tag("New")); return s; }], ["Pages", "barc", ([, l]) => { const w = el("span", "bn"); w.append(barOf(l.length, top, "web"), el("span", "num", l.length)); return w; }], ["Chats", "r opt", ([, l]) => new Set(l.map((s) => s.c)).size], ["First opened", "r opt nar", ([x]) => ago(stepAgo({ t: first.get(x) }))], ["Last opened", "r", ([, l]) => ago(Math.min(...l.map(stepAgo)))]], list, open)] : [el("p", "mu pad", "No page was opened in this period.")], { cls: "flush", side: pickSeg("Show", [["all", "All"], ["new", "First time"]], sitePick, (v) => { sitePick = v; }) }),
+    pane("Searches", q.length ? q.slice(0, 14).map(([x, l]) => { const r = el("button", "rule"), t = el("span", "g", x); t.append(el("small", "", l[l.length - 1].c.p.name + (l.length > 1 ? `, ${l.length} times` : ""))); r.append(t, el("span", "r mu", ago(Math.min(...l.map(stepAgo))))); r.onclick = () => openChatPage(l[l.length - 1].c); return r; }) : [el("p", "mu", "No search in this period.")], { cls: "list" })); g.append(low);
+}

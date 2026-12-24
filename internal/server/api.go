@@ -5,96 +5,75 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
+	"github.com/Jose-Maria-Martins/Garret/internal/look"
+	"github.com/Jose-Maria-Martins/Garret/internal/record"
 	"github.com/Jose-Maria-Martins/Garret/internal/rewind"
 	"github.com/Jose-Maria-Martins/Garret/internal/sources"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
 )
 
-// maxRangeDays is the longest span the range endpoints accept.
-const maxRangeDays = 400
-
-// rangeOf reads the from and to query parameters, YYYY-MM-DD local days, both inclusive.
-// A missing one is today.
-func rangeOf(r *http.Request) (from, to time.Time, err error) {
-	now := time.Now()
-	day := func(name string) (time.Time, error) {
-		v := r.URL.Query().Get(name)
-		if v == "" {
-			return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local), nil
-		}
-		return time.ParseInLocation("2006-01-02", v, time.Local)
-	}
-	if from, err = day("from"); err != nil {
-		return from, to, errors.New("from must be YYYY-MM-DD")
-	}
-	if to, err = day("to"); err != nil {
-		return from, to, errors.New("to must be YYYY-MM-DD")
-	}
-	if from.After(to) {
-		return from, to, errors.New("from is after to")
-	}
-	if to.Sub(from) > maxRangeDays*24*time.Hour {
-		return from, to, errors.New("the range is longer than 400 days")
-	}
-	return from, to, nil
-}
-
-// ranged wraps a handler that answers for a range of days.
-func (s *Server) ranged(name string, f func(from, to, now time.Time) (any, error)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		from, to, err := rangeOf(r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		v, err := f(from, to, time.Now().UTC())
-		if err != nil {
-			log.Printf("%s: %v", name, err)
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, v)
-	}
-}
+// defaultDays and maxDays bound how far back /api/app reads.
+const (
+	defaultDays = 90
+	maxDays     = 400
+	// maxFindID is the longest id of a find that POST /looks accepts.
+	maxFindID = 200
+)
 
 func (s *Server) routeAPI(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions", s.ranged("sessions", func(from, to, _ time.Time) (any, error) {
-		return summary.Sessions(s.st, from, to)
-	}))
-	mux.HandleFunc("GET /api/session/{id}", s.handleSession)
-	mux.HandleFunc("GET /api/models", s.ranged("models", func(from, to, _ time.Time) (any, error) {
-		return summary.Models(s.st, from, to)
-	}))
-	mux.HandleFunc("GET /api/agents", s.ranged("agents", func(from, to, _ time.Time) (any, error) {
-		return summary.Agents(s.st, from, to)
-	}))
-	mux.HandleFunc("GET /api/sites", s.ranged("sites", func(from, to, now time.Time) (any, error) {
-		return summary.Sites(s.st, from, to, now)
-	}))
-	mux.HandleFunc("GET /api/files", s.ranged("files", func(from, to, now time.Time) (any, error) {
-		return summary.Files(s.st, from, to, now)
-	}))
+	mux.HandleFunc("GET /api/app", s.handleApp)
 	mux.HandleFunc("GET /api/data", s.handleData)
 	mux.HandleFunc("GET /api/rewind", s.handleRewind)
+	// Outside /api/, which is read only.
+	mux.HandleFunc("POST /looks/{id}", s.handleLook)
 }
 
-func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	d, err := summary.SessionDetail(s.st, r.PathValue("id"))
+func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
+	days := defaultDays
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxDays {
+			http.Error(w, "days must be 1 to 400", http.StatusBadRequest)
+			return
+		}
+		days = n
+	}
+	app, err := record.Build(s.st, time.Now(), days)
 	if err != nil {
-		log.Printf("session: %v", err)
+		log.Printf("app: %v", err)
 		http.Error(w, "database error", http.StatusInternalServerError)
 		return
 	}
-	if d == nil {
-		http.Error(w, "not found", http.StatusNotFound)
+	writeJSON(w, app)
+}
+
+// handleLook marks a find as fine (?fine=1) or puts it back (?fine=0). It writes only
+// Garret's own list, and only for the recorder's own page: a request with no Origin is
+// refused too.
+func (s *Server) handleLook(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "http://"+r.Host {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}
-	writeJSON(w, d)
+	id, fine := r.PathValue("id"), r.URL.Query().Get("fine")
+	rule, _, _ := strings.Cut(id, ":")
+	if !look.Rules[rule] || len(id) > maxFindID || (fine != "0" && fine != "1") {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := s.st.SetLook(id, fine == "1", time.Now()); err != nil {
+		log.Printf("looks: %v", err)
+		http.Error(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type dataReply struct {

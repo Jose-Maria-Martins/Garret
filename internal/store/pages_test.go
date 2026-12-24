@@ -8,7 +8,6 @@ import (
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
-	"github.com/Jose-Maria-Martins/Garret/internal/telemetry"
 )
 
 func pgOpen(t *testing.T) *store.Store {
@@ -34,7 +33,7 @@ func pgEv(t *testing.T, st *store.Store, ts time.Time, agent, sess, kind, tool, 
 	return id
 }
 
-func TestSessionQueries(t *testing.T) {
+func TestEventQueries(t *testing.T) {
 	st := pgOpen(t)
 	base := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	pgEv(t, st, base, "claude-code", "a", "file_read", "Read", "/p/x.go", "")
@@ -43,25 +42,6 @@ func TestSessionQueries(t *testing.T) {
 	pgEv(t, st, base.Add(2*time.Hour), "claude-code", "b", "shell", "Bash", "curl https://y.dev", "y.dev")
 	pgEv(t, st, base.Add(3*time.Hour), "claude-code", "b", "file_read", "Grep", "foo in /p", "")
 
-	rows, err := st.EventsForSession("a")
-	if err != nil || len(rows) != 2 || rows[0].Kind != "file_read" {
-		t.Fatalf("EventsForSession: %v %v", rows, err)
-	}
-	spans, err := st.SessionSpans(base.Add(-time.Hour), base.Add(30*time.Minute))
-	if err != nil || len(spans) != 1 {
-		t.Fatalf("SessionSpans: %v %v", spans, err)
-	}
-	if sp := spans["a"]; sp.Start != store.FormatTime(base) || sp.End != store.FormatTime(base.Add(48*time.Hour)) {
-		t.Errorf("span of a is whole-session: %+v", sp)
-	}
-	doms, err := st.FirstSeenDomains()
-	if err != nil || len(doms) != 2 || doms["x.dev"] != store.FormatTime(base.Add(time.Hour)) {
-		t.Errorf("FirstSeenDomains: %v %v", doms, err)
-	}
-	files, err := st.FirstSeenFiles()
-	if err != nil || len(files) != 1 || files["/p/x.go"] != store.FormatTime(base) {
-		t.Errorf("FirstSeenFiles: %v %v", files, err)
-	}
 	last, err := st.LastEventOfKind("web_fetch")
 	if err != nil || last != store.FormatTime(base.Add(time.Hour)) {
 		t.Errorf("LastEventOfKind: %q %v", last, err)
@@ -72,25 +52,6 @@ func TestSessionQueries(t *testing.T) {
 	tot, err := st.Totals()
 	if err != nil || tot.FirstEvent != store.FormatTime(base) {
 		t.Errorf("Totals.FirstEvent: %q %v", tot.FirstEvent, err)
-	}
-}
-
-func TestUsageForSession(t *testing.T) {
-	st := pgOpen(t)
-	ts := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	for i, ag := range []string{"", "web"} {
-		rec := telemetry.Record{TS: ts, Name: telemetry.APIName, SessionID: "s", Service: "claude-code", Attrs: map[string]any{},
-			API: &telemetry.APIRequest{Model: "claude-opus-5-5", CostUSD: 1, AgentName: ag, RequestID: "r" + string(rune('0'+i))}}
-		if err := st.InsertTelemetry(ts, []telemetry.Record{rec}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	us, err := st.UsageForSession("s")
-	if err != nil || len(us) != 2 {
-		t.Fatalf("UsageForSession: %v %v", us, err)
-	}
-	if none, _ := st.UsageForSession("other"); len(none) != 0 {
-		t.Errorf("other session: %v", none)
 	}
 }
 

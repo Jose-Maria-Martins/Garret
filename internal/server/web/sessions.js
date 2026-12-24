@@ -1,125 +1,31 @@
 "use strict";
-// The Sessions view: every session in the range, newest first. A click opens the session.
-// Every value from the database is put into the page with textContent, never innerHTML.
-
-(function () {
-  const G = window.Garret;
-  const el = G.el;
-  const root = () => G.$("view-sessions");
-  let data = null;
-  let filter = "all";
-  let seq = 0;
-
-  const FILTERS = [
-    ["all", "All", () => true],
-    ["today", "Today", (s) => G.localDate(new Date(s.start)) === G.localDate(new Date())],
-    ["code", "Code tab", (s) => !s.cowork && s.surface === "code-tab"],
-    ["cli", "CLI", (s) => !s.cowork && s.surface === "cli"],
-    ["cowork", "Cowork", (s) => s.cowork],
-    ["sub", "With subagents", (s) => s.subagents > 0],
-    ["cost", "Over US$10", (s) => s.cost_usd > 10],
-  ];
-
-  const LEGEND = [["read", "Read"], ["write", "Write"], ["shell", "Shell"], ["web", "Web"], ["mcp", "MCP"], ["agent", "Subagent"]];
-
-  const length = (s) => Math.max(0, Date.parse(s.end) - Date.parse(s.start));
-
-  function agentCell(s) {
-    const box = el("span", "left");
-    box.append(G.surfaceBadge(s.surface, s.cowork));
-    if (s.cowork) box.append(el("span", "bd", "model not reported"));
-    else if (s.model) box.append(G.modelBadge(s.model));
-    return box;
-  }
-
-  function folderCell(s) {
-    const box = el("div");
-    box.append(el("div", "fold tr", G.folder(s.cwd)));
-    if (!G.pres && s.title) box.append(el("div", "mu tr", s.title));
-    return box;
-  }
-
-  function didCell(s) {
-    const box = el("div");
-    box.append(G.mixStrip(s.mix));
-    box.append(el("span", "mu", s.tools + " tools · " + s.files + " files · " + s.sites + " sites"));
-    return box;
-  }
-
-  function filters() {
-    const box = el("div", "flt");
-    box.setAttribute("role", "group");
-    box.setAttribute("aria-label", "Filter sessions");
-    for (const [key, label] of FILTERS) {
-      const b = el("button", "fchip", label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", key === filter ? "true" : "false");
-      b.addEventListener("click", () => {
-        filter = key;
-        render();
-      });
-      box.append(b);
-    }
-    return box;
-  }
-
-  function legend() {
-    const box = el("div", "legend mu");
-    for (const [g, label] of LEGEND) {
-      const s = el("span");
-      s.append(el("i", "swatch bg-" + g), label);
-      box.append(s);
-    }
-    return box;
-  }
-
-  function render() {
-    if (!data) return;
-    const f = FILTERS.find((x) => x[0] === filter) || FILTERS[0];
-    const rows = data.filter(f[2]);
-    const box = root();
-    box.replaceChildren();
-    box.append(G.pageHead(data.length + (data.length === 1 ? " session" : " sessions"), G.rangeName(), G.rangeBar()));
-    if (!data.length) {
-      box.append(G.empty("No sessions in this range. Sessions show up here once Claude Code has run with the hooks installed; Data says whether they are."));
-      return;
-    }
-    box.append(filters(), legend());
-    if (!rows.length) {
-      box.append(G.empty("No session matches this filter."));
-      return;
-    }
-    box.append(G.pane(null, { flush: true }, G.table([
-      { label: "Folder", key: (s) => G.folder(s.cwd).toLowerCase(), cell: folderCell, cls: "name" },
-      { label: "Agent · model", key: (s) => (s.cowork ? "cowork" : s.surface) + s.model, cell: agentCell },
-      { label: "Started", key: (s) => s.start, cell: (s) => G.when(s.start), cls: "mono" },
-      { label: "What it did", key: (s) => s.tools, cell: didCell },
-      { label: "Length", key: length, cell: (s) => G.dur(length(s)), num: true },
-      { label: "Cost", key: (s) => s.cost_usd, cell: (s) => (s.requests > 0 ? G.money(s.cost_usd) : "–"), num: true },
-    ], rows, {
-      sort: 2,
-      onRow: (s) => { window.location.hash = "#session/" + encodeURIComponent(s.id); },
-    })));
-  }
-
-  async function load() {
-    const my = ++seq;
-    root().replaceChildren(G.empty("Loading..."));
-    try {
-      const q = await G.rangeQuery();
-      const d = await G.api("/api/sessions?" + q);
-      if (my !== seq) return;
-      data = d;
-      render();
-    } catch (e) {
-      if (my !== seq) return;
-      root().replaceChildren(G.empty("Could not load the sessions: " + e.message));
-    }
-  }
-
-  G.views.sessions = {
-    show: load,
-    hide() { seq++; },
-    rerender: render,
-  };
-})();
+// Sessions and one session.
+let sPick = "all"; const SPICK = [["all", "All", () => true], ["run", "Running", (c) => c.running], ["code", "Code tab", (c) => c.where === "Code tab"], ["term", "Terminal", (c) => c.where === "Terminal"], ["look", "Worth a look", (c) => chatLook(c).length > 0]];
+const chatLook = (c) => FOUND.filter((f) => f.c === c && !cleared.has(f.id)), mixBar = (steps) => { const w = el("span", "mix"); for (const [k, n] of KINDS) { const q = steps.filter((s) => kindOf(s) === k).length; if (q) { const i = el("i", "mk " + k); i.style.flexGrow = q; i.title = n + ": " + q; w.append(i); } } return w; };
+function sessionsPage() {
+  const all = PROJ.flatMap((p) => p.chats).filter((c) => inSpan({ t: c.lastT })).sort((a, b) => a.ago - b.ago), list = all.filter(SPICK.find((x) => x[0] === sPick)[2]), g = pageTop("Sessions", spanSeg()), nm = (c) => { const s = two(c.name, c.p.name), f = chatLook(c)[0]; if (f) s.firstChild.prepend(flagMark(f)); return s; };
+  const t = grid([["Session", "wide", nm], ["Status", "", status], ["Model", "opt nar", (c) => c.model], ["What it did", "opt mixc", (c) => mixBar(c.steps)], ["Actions", "r opt", (c) => whole(c.steps.length)], ["Subagents", "r opt nar", (c) => whole(c.p.subs.filter((s) => s.chat === c).length)], ["Cost", "r", (c) => money(costOf(c))], ["Working time", "r opt", (c) => dur(c.dur)], ["Last active", "r", (c) => ago(c.ago)]], list, openChatPage);
+  const leg = el("div", "leg pad"); for (const [k, n] of KINDS) { const x = el("span"); x.append(el("i", "mk " + k), n); leg.append(x); }
+  g.append(pane(plural(all.length, "session"), list.length ? [t, leg] : [el("p", "mu pad", "No session matches. Pick another filter or a longer period.")], { cls: "flush", side: pickSeg("Show", SPICK.map(([k, n, f]) => [k, n + " " + all.filter(f).length]), sPick, (v) => { sPick = v; }) }));
+}
+let cPick = "all"; const shutAsk = new Map();
+function sessionPage(c) {
+  const g = el("div", "page"), back = el("button", "crumb"); back.append(icon("back"), "Sessions"); back.onclick = () => location.hash = "sessions"; const strip = el("div", "strip"); strip.append(el("h1", "", c.name)); const meta = el("div", "meta"), pj = el("button", "lnk", c.p.name); pj.onclick = () => location.hash = "project/" + c.p.name;
+  const st = el("span"); st.append(c.running ? el("i", "lv") : "", c.running ? "Running for " + dur(c.run) : c.ended ? "Ended " + ago(c.ago) : "Idle, last active " + ago(c.ago)); const md = el("span", "", c.mode); md.title = "What Claude Code may do without asking you, as set when the chat started"; meta.append(pj, st, el("span", "", c.where), el("span", "", c.model), md);
+  const steps = c.steps, subs = c.p.subs.filter((s) => s.chat === c), looks = chatLook(c), per = c.asks.map((a) => a.steps.length || a.real ? a.cost ?? (c.req.length ? 0 : null) : null), dear = per.indexOf(Math.max(...per)), failed = steps.filter((s) => s.fail).length, first = steps.length ? steps[0].t : tmin(c.start), end = steps.length ? steps[steps.length - 1].t : c.lastT;
+  g.append(back, strip, meta, cellsPane("In numbers", [["Cost at API prices", money(costOf(c)), c.req.length && c.prompts ? money(c.cost / c.prompts) + " per message" : ""], ["Agent actions", whole(steps.length), plural(c.prompts, "message") + " from you"], ["Working time", dur(c.dur), `${dayName(dayOf(first))} ${clock(first)} to ${dayName(dayOf(end)).toLowerCase()} ${clock(end)}`], ["Actions that failed", whole(failed), steps.length ? (failed / steps.length * 100).toFixed(1) + "% of all actions" : ""]], { mt: true }));
+  const FIL = { all: () => true, edit: (s) => s.k === "w", fail: (s) => s.fail, look: (s) => s.flag && !cleared.has(s.flag.id) }, keep = FIL[cPick], key = c.id + cPick;
+  const asks = c.asks.map((a, i) => ({ a, i, l: a.steps.filter(keep) })).filter((x) => x.l.length || cPick === "all" && x.a.real).reverse(), rows = asks.map(({ a, i, l }, n) => {
+    const w = el("section", "ask"), h = el("button", "askh"), on = shutAsk.has(key + i) ? shutAsk.get(key + i) : cPick === "all" ? !n : n < 6, mk = el("span", "end"); h.setAttribute("aria-expanded", String(on)); const f = a.steps.find((s) => s.flag && !cleared.has(s.flag.id)); if (f) mk.append(flagMark(f.flag)); if (i === dear && per[i] > 0 && c.asks.length > 3) mk.append(tag("Cost the most"));
+    mk.append(el("span", "mu", plural(l.length, "step")), el("span", "num", money(per[i])), el("span", "mu", dayName(dayOf(a.t)) + " " + clock(a.t))); h.append(icon("down"), el("span", a.real ? "tr" : "tr quiet", a.real ? a.text : SENT[a.by] || "Before your first message"), mk); h.title = a.real ? a.text : ""; h.dataset.k = key + i; w.append(h);
+    const fill = () => { const b = el("div", "rail2"); let box = b, cur = null; const groups = bundle(l), cap = more.has(key + i) ? 1e9 : 30; groups.slice(0, cap).forEach((q) => { const s = q[0]; if (s.sub !== cur) { cur = s.sub; box = b; if (cur) { box = el("div", "nest"); const t = el("div", "nh"); t.append(el("i", "mk sub"), el("b", "", cur.name), " " + cur.task, el("span", "mu", "  " + cur.model + ", " + plural(cur.calls, "step") + (cur.req.length ? ", " + money(cur.cost) : ""))); box.append(t); b.append(box); } } box.append(stepRow(q)); }); if (groups.length > cap) { const m = el("button", "btn", `Show ${groups.length - cap} more rows`); m.onclick = () => { more.add(key + i); b.replaceWith(fill()); }; b.append(m); } if (a.real && a.full.length > 90 && !PRES) { const said = el("p", "full said", a.full); b.prepend(said); } return b; };
+    if (on) w.append(fill()); h.onclick = () => { const o = h.getAttribute("aria-expanded") !== "true"; shutAsk.set(key + i, o); h.setAttribute("aria-expanded", String(o)); o ? w.append(fill()) : w.lastChild.remove(); }; return w;
+  });
+  const n = (k) => steps.filter(FIL[k]).length, seg1 = pickSeg("Show", [["all", "All steps"], ["edit", "Changes " + n("edit")], ["fail", "Failed " + n("fail")], ["look", "Worth a look " + looks.length]], cPick, (v) => { cPick = v; });
+  const main = pane("What happened", rows.length ? limited(key, rows, 15, "messages") : [el("p", "mu pad", "Nothing of this kind in this chat.")], { cls: "flush", note: "By message, newest first", side: seg1 }), side = el("div", "stack"), low = el("div", "split");
+  const list = (title, l, note) => { const w = el("div"); for (const [mk, x, num, fn, txt, cls] of l) { const i = item(w, mk, x, num, fn, l[0][2]); if (txt) i.lastChild.textContent = txt; if (cls) i.querySelector(".b").className = "b mb " + cls; } return pane(title, l.length ? [...w.children] : [el("p", "mu", note)], { cls: "list" }); };
+  if (looks.length) side.append(pane("Worth a look", looks.map((f) => { const r = foundRow(f, true); r.querySelector("small").textContent = clock(f.t); r.lastChild.remove(); return r; }), { cls: "list", to: pageTo("look") }));
+  const by = groupBy(c.req, (r) => r.m + " " + r.who).map(([x, l]) => [x.split(" "), add(l, (r) => r.cost)]).sort((x, y) => y[1] - x[1]);
+  side.append(list("What it cost", by.slice(0, 6).map(([[m, w], v]) => ["", whoName(w) + ", " + FAM[m], v, null, money(v), "m-" + m]), "Not recorded"), list("Subagents", subs.slice().sort((a, b) => b.calls - a.calls).slice(0, 8).map((s) => ["sub", s.name + (s.task ? ", " + s.task : ""), s.calls, () => { closePanel(); show(s); }, s.req.length ? whole(s.calls) + ", " + money(s.cost) : ""]), "None in this chat."), list("Folders", [...c.folders].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([f, v]) => [f.changed ? "w" : "r", f.name, v, () => { closePanel(); show(f); }]), "No files touched."));
+  const gb = el("button", "btn", "Show in graph"); gb.onclick = () => openChat(c); strip.append(gb); low.append(main, side); g.append(low); $("other").replaceChildren(g);
+}

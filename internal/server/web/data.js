@@ -1,122 +1,25 @@
 "use strict";
-// The Data view: what Garret listens to, how much it keeps, and what the agents have installed.
-// Every value from the database is put into the page with textContent, never innerHTML.
-
-(function () {
-  const G = window.Garret;
-  const el = G.el;
-  const root = () => G.$("view-data");
-  let data = null;
-  let seq = 0;
-
-  // A source row: a dot (green when working, amber when not), what it is, a detail and its state.
-  function source(name, on, detail, state, warn) {
-    const row = el("div", "dline");
-    row.append(el("span", "dot " + (on ? "on" : warn ? "warn" : "")), el("span", "tr", name), el("span", "mu tr", detail || ""), el("span", "mu", state));
-    return row;
-  }
-
-  function sources() {
-    const s = data.sources;
-    const box = el("div");
-    for (const h of s.hooks) {
-      const name = "Hooks, " + (h.agent === "claude-code" ? "Claude Code" : h.agent);
-      // The detail names the settings file, so presentation mode leaves it out.
-      const detail = G.pres ? "" : h.error || h.detail;
-      if (h.error) box.append(source(name, false, detail, "error", true));
-      else box.append(source(name, h.installed, detail, h.installed ? "installed" : "not installed", !h.installed));
-    }
-    box.append(source("Usage telemetry", s.telemetry.on, s.telemetry.last ? "last " + G.when(s.telemetry.last) : "nothing received yet", s.telemetry.on ? "on" : "off", !s.telemetry.on));
-    box.append(source("File watcher", s.watcher.running, s.watcher.last ? "last change " + G.when(s.watcher.last) : "no changes seen yet", s.watcher.running ? "watching" : "not watching", !s.watcher.running));
-    const c = s.cowork;
-    box.append(source("Cowork", c.running, c.sessions > 0 ? c.sessions + " sessions seen, last " + G.when(c.last) : c.file_found ? "no sessions seen" : "session file not found", c.running ? "looking" : "not looking", !c.running));
-    box.append(source("Last event", !!s.last_event, s.last_event ? G.when(s.last_event) : "none yet", s.last_event ? G.ago(s.last_event) : "", !s.last_event));
-    return box;
-  }
-
-  function keeping() {
-    const d = data.data, p = data.prune;
-    const rows = el("div");
-    const line = (label, value) => {
-      const row = el("div", "row line");
-      row.append(el("span", "lb", label), el("span", "mono", value));
-      return row;
-    };
-    rows.append(
-      line("Database", G.bytes(d.db_bytes)),
-      line("Write-ahead log", G.bytes(d.wal_bytes)),
-      line("Full detail since", d.full_since ? G.when(d.full_since) : "no events yet"),
-      line("Events since", d.events_since ? G.when(d.events_since) : "no events yet"),
-    );
-    const plan = el("p", "note", "Pruning is not running yet. This is a preview of what it would do with full detail for 30 days and daily totals for 365 days: it would free about " + G.bytes(p.freed) + " (" + G.bytes(p.db_before) + " now, about " + G.bytes(p.db_after) + " after), rolling up " + p.days + " days.");
-    rows.append(plan);
-    return G.pane("Keeping", {}, rows);
-  }
-
-  function list(title, items, draw) {
-    const rows = el("div");
-    if (!items.length) rows.append(el("span", "mu", "none"));
-    else G.showAll(rows, items, draw);
-    return G.pane(title, {}, rows);
-  }
-
-  function inventory() {
-    const inv = data.inventory;
-    const box = el("div", "two");
-    box.append(
-      list("MCP servers", inv.mcp, (m) => {
-        const row = el("div", "row line");
-        const left = el("span", "left");
-        left.append(el("span", "tr", m.name), el("span", "bd", m.type));
-        row.append(left, el("span", "mu", m.scope));
-        return row;
-      }),
-      list("Skills", inv.skills, (s) => {
-        const row = el("div", "row line");
-        row.append(el("span", "tr", s.name), el("span", "mu", s.scope));
-        return row;
-      }),
-      list("Plugins", inv.plugins, (p) => el("div", "line tr", p)),
-      list("Hook events", inv.hook_events, (h) => el("div", "line tr", h)),
-      list("Subagent types seen", inv.agents, (a) => el("div", "line tr", a)),
-    );
-    return box;
-  }
-
-  function render() {
-    if (!data) return;
-    const box = root();
-    box.replaceChildren();
-    box.append(G.pageHead("Data", "Everything stays on this computer"));
-    const c = data.counts;
-    box.append(G.tiles([
-      ["Database", G.bytes(data.data.db_bytes), "on this computer only"],
-      ["Events", String(c.events), String(c.raw_events) + " raw"],
-      ["Recording since", c.first_event ? G.shortDate(c.first_event) : "–", c.last_event ? "last " + G.ago(c.last_event) : "nothing yet"],
-    ], "Recording"));
-    box.append(el("p", "note", "Garret only listens. It never blocks or changes what an agent does, and it sends nothing off this computer."));
-    box.append(G.pane("Sources", {}, sources()));
-    box.append(keeping());
-    box.append(el("div", "h", "Installed for agents"), inventory());
-  }
-
-  async function load() {
-    const my = ++seq;
-    root().replaceChildren(G.empty("Loading..."));
-    try {
-      const d = await G.api("/api/data");
-      if (my !== seq) return;
-      data = d;
-      render();
-    } catch (e) {
-      if (my !== seq) return;
-      root().replaceChildren(G.empty("Could not load the data page: " + e.message));
-    }
-  }
-
-  G.views.data = {
-    show: load,
-    hide() { seq++; },
-    rerender: render,
-  };
-})();
+// The Data page: what Garret listens to and how much it keeps, as the recorder reports it.
+function dataPage() {
+  const g = pageTop("Data"), wait = el("p", "foot", "Loading...");
+  g.append(wait);
+  window.Garret.api("/api/data").then((d) => { if (g.isConnected) { wait.remove(); dataPanes(g, d); } }, (e) => { wait.textContent = "Could not load the data page: " + e.message; });
+}
+const bytes = (n) => { if (n < 1024) return n + " B"; let f = n, u = ""; for (u of ["KB", "MB", "GB", "TB"]) { f /= 1024; if (f < 1024) break; } return f.toFixed(1) + " " + u; };
+const dayMonth = (ts) => ts ? new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Nothing yet";
+const since = (ts) => ago(Math.max(0, (Date.now() - Date.parse(ts)) / 60000));
+function dataPanes(g, d) {
+  const row = (on, a, b, c) => { const r = el("div", "rule"), t = el("span", "g", a); t.append(el("small", "", b)); r.append(el("i", on ? "lv" : "lv off"), t, el("span", "r mu", c)); return r; }, plain = (a, b) => { const r = el("div", "rule"); r.append(el("span", "g", a), el("span", "r", b)); return r; };
+  const s = d.sources, size = d.data.db_bytes + d.data.wal_bytes, days = d.data.full_since ? (Date.now() - Date.parse(d.data.full_since)) / 86400000 : 0;
+  g.append(cellsPane("On this computer only", [["Database", bytes(size), days >= 1 ? "grows about " + bytes(Math.round(size / days)) + " a day" : ""], ["Events", whole(d.counts.events), d.counts.first_event ? "since " + dayMonth(d.counts.first_event) : "nothing yet"], ["Last event", s.last_event ? since(s.last_event) : "None", answering ? "the recorder is answering" : "the recorder does not answer"]]));
+  const low = el("div", "split even"), left = el("div", "stack"), right = el("div", "stack"), last = (ts, text) => ts ? text + ", last " + since(ts) : text;
+  const rows = s.hooks.map((h) => row(h.installed && !h.error, h.agent === "claude-code" ? "Claude Code hooks" : h.agent + " hooks", "Every step of every chat", h.error ? "Error" : h.installed ? "Installed" : "Not installed"));
+  rows.push(row(s.telemetry.on, "Usage telemetry", last(s.telemetry.last, "Models, tokens and cost"), s.telemetry.on ? "On" : "Off"),
+    row(s.watcher.running, "File watcher", last(s.watcher.last, "Files changed by commands"), s.watcher.running ? "Watching" : "Not watching"),
+    row(s.cowork.running, "Cowork", last(s.cowork.last, "Chats seen, without model or cost"), s.cowork.running ? "Looking" : "Not looking"));
+  if (s.hooks.every((h) => h.agent === "claude-code")) rows.push(row(false, "Other agents", "Codex and Cursor are not recorded yet", "Off"));
+  left.append(pane("What Garret listens to", rows, { cls: "list" }));
+  right.append(pane("How long it keeps things", [el("p", "never", "Nothing is deleted yet. You decide when that starts."), plain("Full detail goes back to", dayMonth(d.data.full_since)), plain("Events go back to", dayMonth(d.data.events_since))], { cls: "list" }),
+    pane("What it never does", ["Send anything off this computer", "Block, change or slow down an agent", "Show messages, titles or commands in presentation mode"].map((t) => el("p", "never", t)), { cls: "list" }));
+  low.append(left, right); g.append(low);
+}

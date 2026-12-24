@@ -21,6 +21,16 @@ type Event struct {
 	BytesIn    *int64
 	BytesOut   *int64
 	DurationMS *int64
+
+	ToolUseID string // pairs the before and after rows of one call
+	PromptID  string // the message the event belongs to
+	Mode      string // the permission mode
+	AgentID   string // the subagent that acted, "" for the main loop
+	AgentType string
+	SpawnedID string // the subagent an Agent call started
+	MCPName   string
+	MCPSource string
+	Partial   bool // a Read that started at an offset
 }
 
 // InstallOpts says where to install and which binary is running.

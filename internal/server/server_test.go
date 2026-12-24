@@ -179,22 +179,6 @@ func TestAPIAndDashboard(t *testing.T) {
 	post(s, "/hooks/claude-code", `{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{}}`)
 	s.Drain()
 
-	var day struct {
-		Counts struct {
-			Sessions int `json:"sessions"`
-			Commands int `json:"commands"`
-		} `json:"counts"`
-	}
-	rec := get(s, "/api/day")
-	if rec.Code != 200 {
-		t.Fatalf("/api/day = %d", rec.Code)
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &day); err != nil || day.Counts.Sessions != 1 || day.Counts.Commands != 1 {
-		t.Errorf("/api/day = %s (%v)", rec.Body.String(), err)
-	}
-	if rec := get(s, "/api/day?date=nope"); rec.Code != 400 {
-		t.Errorf("bad date = %d", rec.Code)
-	}
 	if rec := get(s, "/api/raw/1"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"session_id":"s1"`) {
 		t.Errorf("/api/raw/1 = %d %s", rec.Code, rec.Body.String())
 	}

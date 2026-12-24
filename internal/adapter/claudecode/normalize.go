@@ -21,9 +21,39 @@ type payload struct {
 	Source        string          `json:"source"`
 	Reason        string          `json:"reason"`
 	AgentType     string          `json:"agent_type"`
+	AgentID       string          `json:"agent_id"`
+	ToolUseID     string          `json:"tool_use_id"`
+	PromptID      string          `json:"prompt_id"`
+	Mode          string          `json:"permission_mode"`
+	MCPServer     struct {
+		Name   string `json:"name"`
+		Source string `json:"source"`
+	} `json:"mcp_server"`
 }
 
 const promptTargetChars = 200
+
+// reminder is a block the app puts into a prompt. appTags open the prompts that the app
+// sends by itself.
+var (
+	reminder = regexp.MustCompile(`(?s)<system-reminder\b[^>]*>.*?</system-reminder\b[^>]*>`)
+	appTags  = []string{"agent-message", "task-notification", "side-sessions-event", "cross-session-message", "scheduled-task"}
+)
+
+// promptEvent tells what the user typed ("prompt") from what the app sent
+// ("app_message", with the tag as target).
+func promptEvent(prompt string) (kind, target string) {
+	left := strings.TrimSpace(reminder.ReplaceAllString(prompt, ""))
+	if left == "" && reminder.MatchString(prompt) {
+		return "app_message", "system-reminder"
+	}
+	for _, tag := range appTags {
+		if strings.HasPrefix(left, "<"+tag) {
+			return "app_message", tag
+		}
+	}
+	return "prompt", firstChars(left, promptTargetChars)
+}
 
 // Normalize turns one hook payload into one event. Unknown fields are ignored and
 // missing fields leave the matching value empty. TS and Agent are set by the caller.
@@ -32,7 +62,9 @@ func (a *Adapter) Normalize(raw []byte) ([]adapter.Event, error) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
-	ev := adapter.Event{SessionID: p.SessionID, Cwd: p.Cwd, Phase: "none", Kind: "other", ToolName: p.ToolName}
+	ev := adapter.Event{SessionID: p.SessionID, Cwd: p.Cwd, Phase: "none", Kind: "other", ToolName: p.ToolName,
+		ToolUseID: p.ToolUseID, PromptID: p.PromptID, Mode: p.Mode, AgentID: p.AgentID, AgentType: p.AgentType,
+		MCPName: p.MCPServer.Name, MCPSource: p.MCPServer.Source}
 	if p.DurationMS != nil {
 		d := int64(*p.DurationMS)
 		ev.DurationMS = &d
@@ -44,7 +76,7 @@ func (a *Adapter) Normalize(raw []byte) ([]adapter.Event, error) {
 	case "SessionEnd":
 		ev.Kind, ev.Target = "session_end", p.Reason
 	case "UserPromptSubmit":
-		ev.Kind, ev.Target = "prompt", firstChars(p.Prompt, promptTargetChars)
+		ev.Kind, ev.Target = promptEvent(p.Prompt)
 		n := int64(len(p.Prompt))
 		ev.BytesIn = &n
 	case "SubagentStart", "SubagentStop":
@@ -111,6 +143,7 @@ func tool(ev *adapter.Event, p *payload) {
 		ev.Kind, ev.Target = "web_search", str("query")
 	case name == "Read":
 		ev.Kind, ev.Target = "file_read", str("file_path")
+		_, ev.Partial = in["offset"]
 	case name == "Glob" || name == "Grep":
 		ev.Kind, ev.Target = "file_read", str("pattern")
 		if path := str("path"); path != "" {
@@ -123,8 +156,15 @@ func tool(ev *adapter.Event, p *payload) {
 	case name == "Bash" || name == "PowerShell":
 		ev.Kind, ev.Target = "shell", str("command")
 		ev.Domain = hostInCommand(ev.Target)
+	case name == "Skill":
+		ev.Kind, ev.Target = "skill", str("skill")
 	case name == "Agent":
 		ev.Kind = "subagent"
+		var res struct {
+			AgentID string `json:"agentId"`
+		}
+		_ = json.Unmarshal(p.ToolResponse, &res) // a response that is not an object has no id
+		ev.SpawnedID = res.AgentID
 		st, d := str("subagent_type"), str("description")
 		switch {
 		case st != "" && d != "":

@@ -334,7 +334,7 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 					night++
 				}
 			}
-			if f := baseName(e.Cwd); f != "" {
+			if f := folderOf(e.Cwd); f != "" {
 				projMoves[f]++
 			}
 			switch e.Kind {
@@ -442,7 +442,7 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 			continue
 		}
 		w.activeSessions++
-		folder := baseName(si.s.Cwd)
+		folder := folderOf(si.s.Cwd)
 		if si.activeMS > w.Longest.ActiveMS {
 			w.Longest = Longest{Folder: folder, Title: si.s.Title, ActiveMS: si.activeMS}
 		}

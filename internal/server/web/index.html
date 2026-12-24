@@ -6,101 +6,61 @@
 <title>Garret</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
-<script src="/common.js" defer></script>
-<script src="/now.js" defer></script>
-<script src="/sessions.js" defer></script>
-<script src="/session.js" defer></script>
+<script src="/base.js" defer></script>
+<script src="/load.js" defer></script>
+<script src="/graph.js" defer></script>
+<script src="/panel.js" defer></script>
+<script src="/charts.js" defer></script>
+<script src="/home.js" defer></script>
 <script src="/models.js" defer></script>
-<script src="/agents.js" defer></script>
+<script src="/project.js" defer></script>
+<script src="/now.js" defer></script>
+<script src="/look.js" defer></script>
 <script src="/timeline.js" defer></script>
+<script src="/sessions.js" defer></script>
+<script src="/agents.js" defer></script>
+<script src="/tools.js" defer></script>
 <script src="/sites.js" defer></script>
 <script src="/files.js" defer></script>
-<script src="/wrapped.js" defer></script>
 <script src="/data.js" defer></script>
+<script src="/wrapped.js" defer></script>
+<script src="/shell.js" defer></script>
 </head>
 <body>
 <div class="shell" id="shell">
-  <header class="topbar">
-    <button type="button" class="iconbtn" id="burger" data-icon="menu" aria-label="Open menu" aria-controls="side" aria-expanded="false"></button>
-    <img src="/logo.svg" alt="" width="24" height="24">Garret
-  </header>
-  <nav class="side" id="side" aria-label="Main">
-    <div class="brand">
-      <img src="/logo.svg" alt="" width="24" height="24"><span>Garret</span>
-      <button type="button" class="iconbtn" id="fold" data-icon="sidebar" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
-    </div>
-    <button type="button" class="find" id="find" data-icon="search" aria-label="Search, Ctrl K" title="Search"><span>Search</span><kbd>Ctrl K</kbd></button>
-    <div class="navs">
-      <details open class="grp" id="recents" hidden>
-        <summary>Recents</summary>
-        <div id="recentList"></div>
-      </details>
-      <details open class="grp">
-        <summary>Live</summary>
-        <div>
-          <a href="#now" id="nav-now" title="Now" data-icon="now"><span>Now</span></a>
-          <a href="#timeline" id="nav-timeline" title="Timeline" data-icon="timeline"><span>Timeline</span></a>
-        </div>
-      </details>
-      <details open class="grp">
-        <summary>Explore</summary>
-        <div>
-          <a href="#sessions" id="nav-sessions" title="Sessions" data-icon="sessions"><span>Sessions</span></a>
-          <a href="#agents" id="nav-agents" title="Agents" data-icon="agents"><span>Agents</span></a>
-          <a href="#models" id="nav-models" title="Models" data-icon="models"><span>Models</span></a>
-          <a href="#sites" id="nav-sites" title="Sites" data-icon="sites"><span>Sites</span></a>
-          <a href="#files" id="nav-files" title="Files" data-icon="files"><span>Files</span></a>
-          <a href="#wrapped" id="nav-wrapped" title="Wrapped" data-icon="wrapped"><span>Wrapped</span></a>
-        </div>
-      </details>
-      <details open class="grp">
-        <summary>Settings</summary>
-        <div>
-          <a href="#data" id="nav-data" title="Data" data-icon="data"><span>Data</span></a>
-        </div>
-      </details>
-    </div>
-    <button type="button" class="pres" id="pres" data-icon="eye" aria-pressed="false" title="Presentation mode"><span>Presentation mode</span><i aria-hidden="true"></i></button>
-    <div class="rec" id="rec" title="Is the recorder answering?"><i id="dot"></i><span><span id="recLabel">Recording</span> <span id="recText" class="mu">checking...</span></span></div>
+  <nav class="side" aria-label="Main">
+    <div class="brand"><a href="#home"><img src="/logo.svg" alt=""><span>Garret</span></a>
+      <button type="button" class="iconbtn" id="fold" aria-label="Collapse sidebar" title="Collapse sidebar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button></div>
+    <button type="button" class="find" id="find" aria-label="Search, Ctrl K"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+    <div class="navs" id="navs"></div>
+    <button type="button" class="pres" id="pres" aria-pressed="false" title="Hides chat titles, messages, tasks, commands and searches"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c4-7 14-7 18 0c-4 7-14 7-18 0"/><circle cx="12" cy="12" r="2.6"/></svg><span>Presentation mode</span><i></i></button>
+    <div class="rec" title="Is the recorder answering?"><i id="dot"></i><span><span id="recLabel">Recording</span>, <span id="recText">checking...</span></span></div>
   </nav>
-  <main class="main">
-    <section id="view-now" hidden aria-label="Now">
-      <p id="nowMsg" class="mu" role="status"></p>
-      <p id="nowEmpty" class="empty" hidden>No events yet. Run a Claude Code session and it appears here live.</p>
-      <div id="nowBody">
-        <div id="metrics"></div>
-        <h2 class="h">Active sessions <span class="mu">newest first</span></h2>
-        <div id="active"></div>
-        <section id="earlierBox" class="pane" hidden>
-          <div class="ph"><h2>Earlier today</h2></div>
-          <div id="earlier" class="pb flush"></div>
-        </section>
-        <div class="two">
-          <section class="pane"><div class="ph"><h2>Models today</h2></div><div id="models" class="pb"></div></section>
-          <section class="pane"><div class="ph"><h2>Agents today</h2></div><div id="agents" class="pb"></div></section>
-        </div>
-        <section class="pane">
-          <div class="ph"><h2>Live</h2><a class="side-end" href="#timeline">Full timeline</a></div>
-          <div id="liveList" class="pb list"></div>
-        </section>
+  <main class="stage" id="stage">
+    <div class="topbar">
+      <button type="button" class="iconbtn" id="burger" aria-label="Open menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <b>Garret</b>
+    </div>
+    <div class="area" id="area">
+    <section class="view" id="graph" aria-label="Projects graph" hidden>
+      <canvas id="cv" tabindex="0" role="img" aria-label="Graph of projects, chats, subagents and folders. Use the List button or Ctrl K for the same data as text."></canvas>
+      <div class="gtop"><h1>Projects</h1>
+        <div class="seg" id="modeSeg" role="group" aria-label="View"><button type="button" data-v="graph">Graph</button><button type="button" data-v="list">List</button></div>
+        <div class="seg" id="rangeSeg" role="group" aria-label="Time range"><button type="button" data-v="1440">24 hours</button><button type="button" data-v="10080">7 days</button><button type="button" data-v="9e9">All</button></div>
       </div>
+      <p class="empty" id="gempty" hidden>No agent worked in this period. Pick a longer one.</p>
+      <div class="key"><ul><li><i class="a"></i>Chat</li><li><i class="s"></i>Subagent</li><li><i class="w"></i>Folder changed</li><li><i class="r"></i>Folder only read</li><li><i class="lv"></i>Running now</li></ul><span id="left"></span></div>
+      <div class="zoom"><button type="button" class="iconbtn" id="zo" aria-label="Zoom out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" class="iconbtn" id="zi" aria-label="Zoom in"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><button type="button" class="iconbtn" id="zf" aria-label="Show everything" title="Show everything"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
     </section>
-
-    <section id="view-sessions" hidden aria-label="Sessions"></section>
-    <section id="view-session" hidden aria-label="Session"></section>
-    <section id="view-models" hidden aria-label="Models"></section>
-    <section id="view-agents" hidden aria-label="Agents"></section>
-    <section id="view-timeline" hidden aria-label="Timeline"></section>
-    <section id="view-sites" hidden aria-label="Sites"></section>
-    <section id="view-files" hidden aria-label="Files"></section>
-    <section id="view-wrapped" hidden aria-label="Agents Wrapped"></section>
-    <section id="view-data" hidden aria-label="Data"></section>
+    <section id="view-home" class="view" aria-label="Home" hidden></section>
+    <section class="view" id="models" aria-label="Models" hidden></section>
+    <section class="view" id="list" aria-label="Projects list" hidden></section>
+    <section class="view" id="project" aria-label="Project" hidden></section>
+    <section class="view" id="other" hidden></section>
+    <aside class="panel" id="panel" aria-label="Details" hidden></aside>
+    </div>
   </main>
 </div>
-<dialog id="pal" aria-label="Search">
-  <input id="palq" type="text" placeholder="Search chats and pages" aria-label="Search chats and pages" role="combobox" aria-expanded="true" aria-controls="pall" aria-autocomplete="list" autocomplete="off" spellcheck="false">
-  <ul id="pall" role="listbox" aria-label="Results"></ul>
-  <p id="palNone" class="none" role="status" hidden>Nothing found. Try part of a chat title, folder or page name.</p>
-</dialog>
+<dialog id="pal" aria-label="Search"><input id="palq" type="text" placeholder="Search projects, chats, folders, tools and sites" role="combobox" aria-expanded="true" aria-controls="pall" aria-autocomplete="list" autocomplete="off" spellcheck="false"><ul id="pall" role="listbox" aria-label="Results"></ul></dialog>
 </body>
 </html>

@@ -37,6 +37,19 @@ func TestCommandWords(t *testing.T) {
 	}
 }
 
+func TestFolderOf(t *testing.T) {
+	for cwd, want := range map[string]string{
+		`C:\Code\proj`:           "proj",
+		"/home/u/scratch-2026-1": "scratch-2026-1",
+		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123`:     "No folder",
+		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123\web`: "No folder",
+	} {
+		if got := folderOf(cwd); got != want {
+			t.Errorf("folderOf(%q) = %q, want %q", cwd, got, want)
+		}
+	}
+}
+
 func TestLanguageOf(t *testing.T) {
 	cases := map[string]string{
 		`C:\a\b.GO`: "Go", "/x/y.mjs": "JavaScript", "a.jsx": "JavaScript", "a.tsx": "TypeScript",

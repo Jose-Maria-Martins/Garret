@@ -1,10 +1,13 @@
 package claudecode
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
 )
 
 type want struct {
@@ -83,6 +86,28 @@ func TestNormalizeFixtures(t *testing.T) {
 	}
 }
 
+func TestNormalizePromptSender(t *testing.T) {
+	const reminder = `<system-reminder id="7">be brief</system-reminder>`
+	for _, c := range []struct{ prompt, kind, target string }{
+		{"fix it", "prompt", "fix it"},
+		{reminder + "\n fix it \n<system-reminder>\nmore\n</system-reminder>", "prompt", "fix it"},
+		{reminder + strings.Repeat("a", 300), "prompt", strings.Repeat("a", 200)},
+		{"<pasted_content file=x>text</pasted_content>", "prompt", "<pasted_content file=x>text</pasted_content>"},
+		{`<agent-message from="a">hi</agent-message>`, "app_message", "agent-message"},
+		{reminder + "\n<task-notification>done</task-notification>", "app_message", "task-notification"},
+		{"<side-sessions-event>x", "app_message", "side-sessions-event"},
+		{"<cross-session-message>x", "app_message", "cross-session-message"},
+		{"<scheduled-task name=x>", "app_message", "scheduled-task"},
+		{reminder + "\n" + reminder, "app_message", "system-reminder"},
+	} {
+		raw, _ := json.Marshal(map[string]string{"hook_event_name": "UserPromptSubmit", "prompt": c.prompt})
+		evs, err := (&Adapter{}).Normalize(raw)
+		if err != nil || len(evs) != 1 || evs[0].Kind != c.kind || evs[0].Target != c.target {
+			t.Errorf("%q = %+v, %v; want %s %q", c.prompt, evs, err, c.kind, c.target)
+		}
+	}
+}
+
 func TestNormalizeSizesSessionAndDuration(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "claude-code", "post_webfetch.json"))
 	evs, _ := (&Adapter{}).Normalize(data)
@@ -140,5 +165,31 @@ func TestHostInCommand(t *testing.T) {
 		if got := hostInCommand(c.cmd); got != c.want {
 			t.Errorf("hostInCommand(%q) = %q, want %q", c.cmd, got, c.want)
 		}
+	}
+}
+
+func TestNormalizeIDsModeAndSkill(t *testing.T) {
+	one := func(raw string) adapter.Event {
+		evs, err := (&Adapter{}).Normalize([]byte(raw))
+		if err != nil || len(evs) != 1 {
+			t.Fatal(evs, err)
+		}
+		return evs[0]
+	}
+	e := one(`{"hook_event_name":"PostToolUse","tool_name":"mcp__db__query","tool_use_id":"t1","prompt_id":"p1","permission_mode":"auto","agent_id":"a1","agent_type":"Explore","mcp_server":{"name":"db","source":"user"}}`)
+	if e.ToolUseID != "t1" || e.PromptID != "p1" || e.Mode != "auto" || e.AgentID != "a1" || e.AgentType != "Explore" || e.MCPName != "db" || e.MCPSource != "user" {
+		t.Errorf("ids = %+v", e)
+	}
+	if e = one(`{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"a:b"}}`); e.Kind != "skill" || e.Target != "a:b" {
+		t.Errorf("skill = %+v", e)
+	}
+	if e = one(`{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/x","offset":40}}`); !e.Partial {
+		t.Error("a read with an offset is partial")
+	}
+	if e = one(`{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/x","limit":40}}`); e.Partial {
+		t.Error("a read with no offset is not partial")
+	}
+	if e = one(`{"hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{},"tool_response":{"agentId":"a9"}}`); e.SpawnedID != "a9" {
+		t.Errorf("spawned = %q", e.SpawnedID)
 	}
 }

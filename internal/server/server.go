@@ -27,7 +27,6 @@ import (
 	"github.com/Jose-Maria-Martins/Garret/internal/cowork"
 	"github.com/Jose-Maria-Martins/Garret/internal/inventory"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
-	"github.com/Jose-Maria-Martins/Garret/internal/summary"
 	"github.com/Jose-Maria-Martins/Garret/internal/telemetry"
 	"github.com/Jose-Maria-Martins/Garret/internal/watch"
 )
@@ -131,6 +130,12 @@ func (s *Server) Dropped() int64 { return s.dropped.Load() }
 
 func (s *Server) writer() {
 	defer close(s.done)
+	// Fill the columns an older Garret did not write, once, before the first write.
+	// Hooks are answered meanwhile and wait in the queue. If it fails the old events are
+	// still whole and recording goes on; the next start tries again.
+	if err := s.st.Migrate(); err != nil {
+		log.Printf("migrate the database: %v", err)
+	}
 	for it := range s.queue {
 		s.process(it)
 	}
@@ -206,7 +211,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /hooks/{agent}", s.handleHook)
 	mux.HandleFunc("POST /v1/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
-	mux.HandleFunc("GET /api/day", s.handleDay)
 	mux.HandleFunc("GET /api/raw/{id}", s.handleRaw)
 	mux.HandleFunc("GET /api/live", s.handleLive)
 	s.routeAPI(mux)
@@ -309,25 +313,6 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, Status{Running: true, Totals: t, Dropped: s.dropped.Load()})
-}
-
-func (s *Server) handleDay(w http.ResponseWriter, r *http.Request) {
-	day := time.Now()
-	if d := r.URL.Query().Get("date"); d != "" {
-		p, err := time.ParseInLocation("2006-01-02", d, time.Local)
-		if err != nil {
-			http.Error(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
-			return
-		}
-		day = p
-	}
-	sum, err := summary.Day(s.st, day)
-	if err != nil {
-		log.Printf("day summary: %v", err)
-		http.Error(w, "database error", http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, sum)
 }
 
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {

@@ -30,13 +30,15 @@ Claude Code waits for a synchronous hook to answer. So the HTTP handler does as 
 | --- | --- |
 | `cmd/garret` | command dispatch with the standard library `flag` |
 | `internal/app` | program name, port, data folder per OS |
-| `internal/store` | SQLite schema, raw insert, derived insert, telemetry insert, queries, rebuild |
+| `internal/store` | SQLite schema, raw insert, derived insert, telemetry insert, queries, rebuild, migration |
 | `internal/telemetry` | reads an OTLP JSON logs body, drops identity and content, returns sanitised records |
 | `internal/adapter` | `Event`, the `Adapter` interface, registry, `Derive` |
 | `internal/adapter/claudecode` | normalise, install, uninstall, status |
 | `internal/server` | HTTP handlers, writer goroutine, embedded dashboard files |
 | `internal/loopback` | the only code allowed to open an outbound connection (used by `garret status`) |
-| `internal/summary` | the day summary shared by `garret today` and `/api/day` |
+| `internal/summary` | the day summary for `garret today`; `garret rewind` and `/api/data` use it too |
+| `internal/record` | builds the reply of `/api/app`: chats, subagent runs, messages, steps, model requests, tools, changed files |
+| `internal/look` | the rules behind Worth a look and the shell command reader they use; plain functions of the steps |
 | `internal/watch` | file watcher: session roots, ignore list, merging, Windows `ReadDirectoryChanges` |
 | `internal/inventory` | what is installed at session start (MCP servers, skills, plugins, hook events) |
 | `internal/cowork` | Cowork sessions: polls the desktop app's session file, writes rows, hands the folders to the file watcher |
@@ -49,7 +51,7 @@ A test walks the Go files and fails if any file outside `internal/loopback` uses
 
 ## Recorder rules
 
-- Listens on `127.0.0.1:47600` only. Refuses any request whose remote address is not loopback, and any request whose `Host` header is not `127.0.0.1:47600` or `localhost:47600` (stops a web page reaching the dashboard through DNS rebinding). Non-GET requests under `/api/` get 405. A request with an `Origin` header other than the recorder's own address gets 403, so a web page open in the browser cannot post forged events.
+- Listens on `127.0.0.1:47600` only. Refuses any request whose remote address is not loopback, and any request whose `Host` header is not `127.0.0.1:47600` or `localhost:47600` (stops a web page reaching the dashboard through DNS rebinding). Non-GET requests under `/api/` get 405; the one write from the page, `POST /looks/{id}`, is outside `/api/`. A request with an `Origin` header other than the recorder's own address gets 403, so a web page open in the browser cannot post forged events.
 - Default log output contains no payload content.
 - On Ctrl+C: stop accepting, drain the channel, close the database.
 
@@ -58,14 +60,19 @@ A test walks the Go files and fails if any file outside `internal/loopback` uses
 Data folder: `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support/garret/` on macOS, `$XDG_DATA_HOME/garret/` (fallback `~/.local/share/garret/`) on Linux. `GARRET_DATA_DIR` overrides it. The folder is created with mode 0700 and the database with 0600. On Windows these Unix modes are advisory only; Garret relies on the default per-user ACL of the profile folder and does not set ACLs itself. SQLite runs in WAL mode.
 
 - `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent` (an adapter name, or `fs`, `inventory` or `cowork`), `payload` (JSON text exactly as received, or as Garret wrote it for `fs`, `inventory` and `cowork`).
-- `events` (rebuildable with `garret rebuild`): `id`, `raw_id`, `ts`, `agent`, `session_id`, `cwd`, `phase`, `kind`, `tool_name`, `target`, `domain`, `ok`, `bytes_in`, `bytes_out`, `duration_ms`. Indexes on `ts` and `session_id`.
+- `events` (rebuildable with `garret rebuild`): `id`, `raw_id`, `ts`, `agent`, `session_id`, `cwd`, `phase`, `kind`, `tool_name`, `target`, `domain`, `ok`, `bytes_in`, `bytes_out`, `duration_ms`, `tool_use_id`, `prompt_id`, `mode` (permission mode), `agent_id` and `agent_type` (the subagent that acted), `spawned_id` (the subagent an `Agent` call started), `mcp_name`, `mcp_source`, `partial` (1 for a `Read` that started at an offset). Indexes on `ts` and `session_id`.
+- `looks`: `id` (a find's id), `at`. The finds the user marked as fine. It is not derived from anything.
 
-The `events` table has no `tool_use_id` column (the data model in the plan does not list one). The day summary therefore pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order. Two identical calls running at the same time are still paired correctly in count, but not necessarily row for row.
+`/api/app` pairs the rows of one tool call by `tool_use_id`. The day summary still pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order, so two identical calls running at the same time are counted correctly but not necessarily matched row for row.
+
+### Migration
+
+`Open` adds missing columns and tables, which is cheap and safe to repeat. A new database gets `PRAGMA user_version = 2` at once. An older one is migrated by the recorder, at the start of the writer goroutine and before its first write: `events` is derived again from `events_raw` and `api_requests.agent_id` is filled from `telemetry.attrs`, all in one transaction that also sets `user_version` to 2. Hooks are answered meanwhile and wait in the queue. If it fails or the process stops halfway, the old table stays whole, the failure is logged, recording goes on and the next start tries again. `garret rebuild` runs the same code.
 
 ### Telemetry tables
 
 - `telemetry`: `id`, `received_at`, `ts` (`event.timestamp`, else `timeUnixNano`, else `received_at`), `name` (short form, for example `api_request`), `session_id`, `service` (`claude-code`, or `claude-code-desktop`), `attrs` (JSON object of the kept record attributes, plus the kept resource attributes under `resource`). Index on `received_at`.
-- `api_requests`: `id`, `telemetry_id`, `ts`, `session_id`, `service`, `model`, `cost_usd`, `input_tokens` (Claude Code leaves cache tokens out of it), `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `duration_ms`, `query_source`, `speed`, `effort`, `agent_name`, `prompt_id`, `request_id`. Indexes on `ts` and `session_id`, and a unique index on `request_id` where it is not empty. If `cost_usd` is missing, `cost_usd_micros` divided by a million is used.
+- `api_requests`: `id`, `agent_id` (the subagent run, empty for the main loop), `telemetry_id`, `ts`, `session_id`, `service`, `model`, `cost_usd`, `input_tokens` (Claude Code leaves cache tokens out of it), `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `duration_ms`, `query_source`, `speed`, `effort`, `agent_name`, `prompt_id`, `request_id`. Indexes on `ts` and `session_id`, and a unique index on `request_id` where it is not empty. If `cost_usd` is missing, `cost_usd_micros` divided by a million is used.
 
 Both are created with `CREATE ... IF NOT EXISTS`, so an existing database gains them when it is opened. `Totals.LastTelemetry` (in `/api/status` and `garret status`) is the newest `telemetry.received_at`.
 
@@ -82,27 +89,16 @@ The tiers it reports are a plan, not behaviour yet: full payloads for a time, th
 
 ## Dashboard and summary
 
-`GET /` serves the embedded page (plain HTML, CSS, JS; no build step). `GET /api/day?date=YYYY-MM-DD` returns the summary (default today, local time zone), `GET /api/raw/{id}` one raw payload, `GET /api/status` the counts used by `garret status`.
+`GET /` serves the embedded page (plain HTML, CSS, JS; no build step). The endpoints are registered in `internal/server`:
 
-`/api/day` also returns `usage` for the day (cost, requests, the four token counts and `models`, ranked by cost) and a `usage` object on each session that has any. A session is matched by `session.id` equal to the hook `session_id`. The page shows the day cost beside the counts, the token and model line under them, and a "Usage" line in each session.
-
-Each session in `/api/day` also carries `title` (the last `session_title` Claude Code sent with `SessionStart` or `UserPromptSubmit`), `surface` (`code-tab`, `cli`, or empty when no telemetry says), `model` (the model sent with `SessionStart`, else the costliest main-loop model in telemetry) and `subagents`, a list that is never null. A subagent run starts at an `Agent` call. If a typed `SubagentStart` of the same type follows within 10 seconds it is a background run and ends at the matching `SubagentStop`; otherwise it ends when the `Agent` call returns. A run whose end has not arrived is `running`. Usage rows are split by `agent_name` so a subagent's model can be found, which does not change any total.
-
-The page has eight views switched by the URL hash: `#now` (default, today only), `#sessions`, `#session/<id>`, `#models`, `#agents`, `#timeline` (the day view with a date picker, one lane per session, drag to zoom), `#sites`, `#files` and `#data`. The nav order is Now, Sessions, Models, Agents, Timeline, Sites, Files, Data. Sessions, Models, Agents, Sites and Files share a range control (Today, 7 days, 30 days, All; default 7 days) kept in `localStorage` as `garret.range`. Presentation mode, kept in `localStorage`, shortens paths to their last segment and hides titles, prompts, commands, subagent descriptions and search queries so the page can be screenshotted.
-
-The range endpoints are read-only and take `from` and `to` as `YYYY-MM-DD` local days, both inclusive, defaulting to today. A bad date, `from` after `to`, or a span over 400 days gets 400. They are built in `internal/summary` (`Range`, with `Day` as the one-day case) and registered in `internal/server/api.go`:
-
-- `GET /api/sessions` lists the sessions that touch the range, each with its whole-session figures.
-- `GET /api/session/{id}` returns one session in detail (prompts with their events, files, sites, commands, subagents); 404 when unknown.
-- `GET /api/models` returns cost per day and per model, the main loop and subagent split, and the per-model table.
-- `GET /api/agents` returns the surfaces, subagent types and MCP servers used.
-- `GET /api/sites` returns the domains fetched, with search counts and what is new this week.
-- `GET /api/files` returns the files read, written or changed, and the programs commands ran.
+- `GET /api/app?days=N` (1 to 400, default 90) returns everything the pages show, built by `internal/record`. Times are epoch milliseconds and lists are never null. A bad `days` gets 400. A `UserPromptSubmit` is stored as kind `prompt`, with any `<system-reminder>` block removed, when the user typed it, and as `app_message` (target: the tag) when the app sent it; each message in `asks` says who sent it in `by`, and its `text` is empty unless that is `you`. Each message the user typed is one ask, also when typed during a running turn, whose prompt id it shares; a step or request belongs to the latest of the user's asks with its prompt id that is not after it. Each find in `found` lists in `hits`, step by step, the shell commands that matched.
+- `POST /looks/{id}?fine=1` marks a find as fine, `?fine=0` puts it back; it answers 204. It needs an `Origin` header equal to the page's own address (else 403), a known rule name and an id of at most 200 characters (else 400).
 - `GET /api/data` returns the sources (hooks, telemetry, watcher, Cowork, last event), database size and pruning preview, counts and the inventory. The inventory exposes only MCP server name, type and scope, skills, plugins and hook events, never commands, hosts, arguments, headers or environment.
+- `GET /api/raw/{id}` returns one raw payload, `GET /api/status` the counts used by `garret status`, `GET /api/rewind` the weekly recap.
 
-`GET /api/live` is a server-sent event stream for the Now view. The writer goroutine publishes each derived event as `event: row` (the `store.Row` as JSON) after the insert, and `event: usage` after telemetry stored model requests. The hub fans out with a non-blocking send to a buffer of 64 per stream, so a slow or stalled browser drops messages and never delays the writer or a hook reply; the page refetches `/api/day` at most every 2 seconds and every 15 seconds as a fallback. At most 16 streams are open at once (the 17th gets 503). The handler clears the read and write deadlines that the 10 second server timeouts would otherwise apply, sends a `: ping` comment every 20 seconds, and `Shutdown` closes every stream so stopping Garret never waits for an open tab. Every response carries a `Content-Security-Policy` that allows only the recorder's own scripts and styles, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The recorder registers `.js` and `.css` content types itself, because the Windows registry can map `.js` to `text/plain`.
+`GET /api/live` is a server-sent event stream for the Now view. The writer goroutine publishes each derived event as `event: row` (the `store.Row` as JSON) after the insert, and `event: usage` after telemetry stored model requests. The hub fans out with a non-blocking send to a buffer of 64 per stream, so a slow or stalled browser drops messages and never delays the writer or a hook reply; the page then fetches `/api/app` again. At most 16 streams are open at once (the 17th gets 503). The handler clears the read and write deadlines that the 10 second server timeouts would otherwise apply, sends a `: ping` comment every 20 seconds, and `Shutdown` closes every stream so stopping Garret never waits for an open tab. Every response carries a `Content-Security-Policy` that allows only the recorder's own scripts and styles, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The recorder registers `.js` and `.css` content types itself, because the Windows registry can map `.js` to `text/plain`.
 
-Headline counts: sessions are distinct session ids; sites are distinct domains fetched; files written are distinct file paths; commands are shell calls; MCP calls are MCP tool calls. A tool call is counted once, not once per phase.
+Headline counts of `garret today`: sessions are distinct session ids; sites are distinct domains fetched; files written are distinct file paths; commands are shell calls; MCP calls are MCP tool calls. A tool call is counted once, not once per phase.
 
 ## Internal sources: `fs` and `inventory`
 
@@ -122,11 +118,11 @@ Goal: record files changed by commands and scripts the agent runs (`sed`, a Pyth
 - If the OS reports that it lost changes (a zero-byte read or `ERROR_NOTIFY_ENUM_DIR`), one marker `{"overflow":true}` is emitted for that root.
 - Each change is a raw row `{"root","path","ops","old_path","session_id","overflow"}` with agent `fs`. With several sessions active in a root the most recently active one is named, except that any other session beats a Cowork session (a Cowork session's activity is refreshed by every change in its folder, so it would always look the most recent). Derived: kind `file_change`, phase `none`, target the path (`old -> new` for a rename), `cwd` the root. An overflow marker is derived as kind `file_overflow`.
 
-The summary list "Files changed by commands" holds `file_change` rows that have no claude-code `file_write` of the same path within 5 seconds (either side), counted per target. Path comparison ignores case on Windows. Matched changes are also left out of the session timeline, since the agent's own write is already there. The count is `files_changed`.
+`/api/app` (`changed`) leaves out files in the Claude app's own data folder (`AppData/Local/Claude-Data`) and the temporary files of `sed` (`sed` and 6 letters or digits), and counts a rename as its new path. The summary list "Files changed by commands" holds `file_change` rows that have no claude-code `file_write` of the same path within 5 seconds (either side), counted per target. Path comparison ignores case on Windows. Matched changes are also left out of the session timeline, since the agent's own write is already there. The count is `files_changed`.
 
 ## Inventory (`internal/inventory`)
 
-When the writer stores a claude-code `SessionStart` it reads what the agent has installed (names only; see `docs/agents/claude-code.md` for exactly what is and is not read) and stores a raw row with agent `inventory`. If the result equals the latest full inventory for the same `cwd` (ignoring the session id), a small row `{"session_id","cwd","same_as":<raw id>}` is stored instead, so each session still links to an inventory. Derived: one event of kind `inventory`, target like `3 MCP, 5 skills, 2 plugins`. `/api/day` includes the inventory of each session (`inventory`, following a `same_as` link) and the page shows it as "Installed". The reading runs in the writer goroutine; a missing or unreadable file is skipped. `events_raw` has an extra index on `(agent, id)` for the lookup of the latest inventory.
+When the writer stores a claude-code `SessionStart` it reads what the agent has installed (names only; see `docs/agents/claude-code.md` for exactly what is and is not read) and stores a raw row with agent `inventory`. If the result equals the latest full inventory for the same `cwd` (ignoring the session id), a small row `{"session_id","cwd","same_as":<raw id>}` is stored instead, so each session still links to an inventory. Derived: one event of kind `inventory`, target like `3 MCP, 5 skills, 2 plugins`. `/api/app` lists every server and skill of every inventory in `tools`. The reading runs in the writer goroutine; a missing or unreadable file is skipped. `events_raw` has an extra index on `(agent, id)` for the lookup of the latest inventory.
 
 ## Cowork (`internal/cowork`)
 
@@ -146,7 +142,7 @@ It has no timestamps. Its modified time changes when the app writes it, which ha
 - **Derived event.** Kind `cowork_session`, phase `none`, session id the Cowork session id, `cwd` the first folder, target all folders joined with `; `. Like `fs` and `inventory` it is an internal source: not in the adapter registry, so `POST /hooks/cowork` answers 404.
 - **Hand-off to the file watcher.** When a session is new, or its folders changed, and Garret was already running, the poller calls `Watcher.NoteCowork(session, folder, now)` for each folder. The watcher then applies its usual rules: refused roots, nesting and ignored directories. Sessions found `at_startup` are not handed over, because there is no way to tell whether they are running. A Cowork folder is tracked per folder under the session id, so a session with two folders watches both. File changes inside it carry the Cowork session id, so the `file_change` events link to the `cowork_session` event.
 - **Keeping the folder watched.** Cowork sends no events that could keep a session active, so a file change under a Cowork folder (not in an ignored directory) counts as activity of that session. The folder stays watched while files keep changing, and the normal 30-minute idle end applies after the last change. Sessions of Claude Code are never touched by this.
-- **Output.** `garret status` prints `cowork: N sessions seen, last <time>`, `cowork: no sessions seen` (the file exists, nothing recorded) or `cowork: none (session file not found)`. `Totals` has `cowork_sessions` and `last_cowork` for it. `garret today` and `/api/day` (`cowork`) list the sessions seen that day with their folders and the number of file changes recorded under each; the block and the page section are left out when there are none.
+- **Output.** `garret status` prints `cowork: N sessions seen, last <time>`, `cowork: no sessions seen` (the file exists, nothing recorded) or `cowork: none (session file not found)`. `Totals` has `cowork_sessions` and `last_cowork` for it. `garret today` lists the sessions seen that day with their folders and the number of file changes recorded under each; the block is left out when there are none.
 
 Limitations:
 

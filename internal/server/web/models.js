@@ -1,164 +1,47 @@
 "use strict";
-// The Models view: what the models cost per day and in total, from Claude Code telemetry.
-// Every value from the database is put into the page with textContent or SVG attributes.
-
-(function () {
-  const G = window.Garret;
-  const el = G.el;
-  const root = () => G.$("view-models");
-  let data = null;
-  let seq = 0;
-
-  const FAMS = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"], ["other", "Other"]];
-
-  const dayOf = (s) => {
-    const p = s.split("-").map(Number);
-    return new Date(p[0], p[1] - 1, p[2]);
-  };
-
-  function tiles() {
-    const t = data.total;
-    const has = t.requests > 0;
-    const tokens = t.input_tokens + t.output_tokens + t.cache_read_tokens + t.cache_creation_tokens;
-    return G.tiles([
-      ["Cost (API prices)", has ? G.money(t.cost_usd) : "–", G.rangeName()],
-      ["Requests", String(t.requests), has ? G.money(t.cost_usd / t.requests) + " per request" : "no telemetry"],
-      ["Tokens", has ? G.kfmt(tokens) : "–", has ? G.kfmt(t.output_tokens) + " output" : ""],
-      ["Cache hit", has ? G.cacheHit(t) + "%" : "–", "of input tokens"],
-    ], "Usage");
-  }
-
-  // Stacked bars: one per day, a segment per model, sized by cost.
-  function chart() {
-    const W = 640, H = 200, L = 60, B = 22, T = 8, R = 6;
-    const days = data.days;
-    let max = 0;
-    for (const d of days) max = Math.max(max, d.models.reduce((n, m) => n + m.cost_usd, 0));
-    const svg = G.svg("svg", { viewBox: "0 0 " + W + " " + H, class: "chart", role: "img", "aria-label": "Cost per day by model" });
-    const plotH = H - B - T;
-    for (const frac of [0, 0.5, 1]) {
-      const y = T + plotH - plotH * frac;
-      svg.append(G.svg("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid" }));
-      const lab = G.svg("text", { x: L - 6, y: y + 4, "text-anchor": "end", class: "axis" });
-      lab.textContent = G.money(max * frac);
-      svg.append(lab);
-    }
-    const slot = (W - L - R) / days.length;
-    const bw = Math.max(2, Math.min(34, slot * 0.7));
-    const every = Math.max(1, Math.ceil(days.length / 8));
-    days.forEach((d, i) => {
-      const x = L + slot * i + (slot - bw) / 2;
-      let y = T + plotH;
-      for (const m of d.models) {
-        if (m.cost_usd <= 0 || max <= 0) continue;
-        const h = (m.cost_usd / max) * plotH;
-        y -= h;
-        const r = G.svg("rect", { x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: Math.max(h, 0.5).toFixed(1), class: "fill-" + G.family(m.model) });
-        const tt = G.svg("title");
-        tt.textContent = G.modelShort(m.model) + " · " + G.shortDate(dayOf(d.date)) + " · " + G.money(m.cost_usd);
-        r.append(tt);
-        svg.append(r);
-      }
-      if (i % every === 0 || i === days.length - 1) {
-        const lab = G.svg("text", { x: (x + bw / 2).toFixed(1), y: H - 6, "text-anchor": "middle", class: "axis" });
-        lab.textContent = G.shortDate(dayOf(d.date));
-        svg.append(lab);
-      }
-    });
-    return svg;
-  }
-
-  function legend() {
-    const used = new Set();
-    for (const d of data.days) for (const m of d.models) used.add(G.family(m.model));
-    const box = el("div", "legend mu");
-    for (const [f, label] of FAMS) {
-      if (!used.has(f)) continue;
-      const s = el("span");
-      s.append(el("i", "swatch fam-" + f), label);
-      box.append(s);
-    }
-    return box;
-  }
-
-  // Main loop against subagents, from the telemetry's agent name.
-  function split() {
-    let main = 0, sub = 0;
-    for (const a of data.by_agent) {
-      if (a.agent_name) sub += a.cost_usd;
-      else main += a.cost_usd;
-    }
-    const total = main + sub;
-    if (total <= 0) return null;
-    const bar = el("div", "bar");
-    const a = el("span", "bg-read");
-    a.style.width = (main / total) * 100 + "%";
-    const b = el("span", "bg-agent");
-    b.style.width = (sub / total) * 100 + "%";
-    bar.append(a, b);
-    const row = el("div", "row");
-    row.append(el("span", "lb", "Main loop " + G.money(main) + " (" + Math.round((main / total) * 100) + "%)"), el("span", "lb", "Subagents " + G.money(sub) + " (" + Math.round((sub / total) * 100) + "%)"));
-    return G.pane("Main loop and subagents", {}, row, bar);
-  }
-
-  function perModel() {
-    const by = new Map();
-    const rows = [];
-    for (const a of data.by_agent) {
-      let r = by.get(a.model);
-      if (!r) {
-        r = { model: a.model, requests: 0, cost_usd: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-        by.set(a.model, r);
-        rows.push(r);
-      }
-      for (const k of ["requests", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"]) r[k] += a[k];
-    }
-    return G.table([
-      { label: "Model", key: (r) => G.modelShort(r.model), cell: (r) => G.modelBadge(r.model || "unknown") },
-      { label: "Requests", key: (r) => r.requests, cell: (r) => r.requests, num: true },
-      { label: "Input", key: (r) => r.input_tokens, cell: (r) => G.kfmt(r.input_tokens), num: true },
-      { label: "Output", key: (r) => r.output_tokens, cell: (r) => G.kfmt(r.output_tokens), num: true },
-      { label: "Cache hit", key: (r) => G.cacheHit(r), cell: (r) => G.cacheHit(r) + "%", num: true },
-      { label: "Cost", key: (r) => r.cost_usd, cell: (r) => G.money(r.cost_usd), num: true },
-    ], rows, { sort: 5 });
-  }
-
-  function render() {
-    if (!data) return;
-    const box = root();
-    box.replaceChildren();
-    box.append(G.pageHead("Models", G.rangeName(), G.rangeBar()));
-    if (!data.total.requests) {
-      box.append(G.empty("No usage in this range. Cost and tokens come from Claude Code telemetry, which Garret receives once it is on: run garret install claude-code --telemetry."));
-      box.append(el("p", "note", "Figures from Claude Code telemetry. Cowork does not report its model."));
-      return;
-    }
-    box.append(tiles());
-    box.append(G.pane("Cost per day", {}, chart(), legend()));
-    const s = split();
-    if (s) box.append(s);
-    box.append(G.pane("Each model", { flush: true }, perModel()));
-    box.append(el("p", "note", "Figures from Claude Code telemetry. Cowork does not report its model."));
-  }
-
-  async function load() {
-    const my = ++seq;
-    root().replaceChildren(G.empty("Loading..."));
-    try {
-      const q = await G.rangeQuery();
-      const d = await G.api("/api/models?" + q);
-      if (my !== seq) return;
-      data = d;
-      render();
-    } catch (e) {
-      if (my !== seq) return;
-      root().replaceChildren(G.empty("Could not load the models: " + e.message));
-    }
-  }
-
-  G.views.models = {
-    show: load,
-    hide() { seq++; },
-    rerender: render,
-  };
-})();
+/* ---------- models ---------- */
+let mBy = "cost", mCut = "project", pCut = "model";
+const tokens = (r) => r.fresh + r.save + r.cache + r.out, MEASURE = { cost: ["Cost", (r) => r.cost, money, axMoney], n: ["Requests", (r) => r.n, whole, axCount], tok: ["Tokens", tokens, short, short] };
+const add = (rs, f) => rs.reduce((a, r) => a + f(r), 0), hitRate = (rs) => { const c = add(rs, (r) => r.cache), t = c + add(rs, (r) => r.fresh + r.save); return t ? c / t * 100 : 0; };
+const perSlot = (rs, f) => { const s = slots(), v = new Array(s.n).fill(0); for (const r of rs) v[s.at(r.x)] += f(r); return v; };
+const whoName = (x) => WHO.find((w) => w[0] === x)[1], groupBy = (rs, key) => { const k = new Map(); for (const r of rs) k.set(key(r), (k.get(key(r)) || []).concat(r)); return [...k]; };
+const mname = (m) => { const s = el("span", "mname"); s.append(el("i", "m-" + m), FAM[m]); return s; };
+// null when no request was recorded for the chat or subagent.
+const costOf = (c) => c.req.length ? c.cost : null;
+// One bar per row, split by model. All bars share one scale. The note is a second, quieter line.
+function cut(rs, key, label, f, fmt, open, note) {
+  const rows = groupBy(rs, key).map(([x, l]) => [x, l, add(l, f)]).sort((a, b) => b[2] - a[2]), all = add(rs, f);
+  const more = rows.slice(8), out = rows.slice(0, 8).map(([x, l, v]) => {
+    const b = el(open ? "button" : "div", "brow"), bar = el("span", "bars"); for (const m in FAM) { const n = add(l.filter((r) => r.m === m), f); if (n) { const i = el("i", "m-" + m); i.style.width = n / rows[0][2] * 100 + "%"; i.title = FAM[m] + ": " + fmt(n); bar.append(i); } }
+    const t = el("span", "tr", label(x)); t.title = label(x); if (note) t.append(el("small", "tr", note(x))); b.append(t, bar, el("span", "r", fmt(v)), el("span", "r mu", Math.round(v / all * 100) + "%")); if (open) b.onclick = () => open(x, b); return b;
+  });
+  if (more.length) out.push(el("p", "mu also", `and ${more.length} more, ${fmt(add(more, (r) => r[2]))} together`)); return out;
+}
+const chatPanel = (c, b) => { closePanel(); show(c); opener = b; };
+function modelsPage() {
+  const g = el("div", "page"), head = el("div", "top"), all = PROJ.flatMap((p) => p.req), s = slots(), rs = all.filter((r) => r.x >= s.from), prev = span ? all.filter((r) => r.x < s.from && r.x >= s.from - span) : [];
+  head.append(el("h1", "", "Models"), spanSeg()); g.append(head); $("models").replaceChildren(g); if (!rs.length) return g.append(el("p", "foot", "No model was used in this period. Pick a longer one."));
+  const cells = el("div", "cells five"), n = add(rs, (r) => r.n), cost = add(rs, (r) => r.cost), per = perSlot(rs, (r) => r.n), ins = perSlot(rs, (r) => r.fresh + r.save + r.cache);
+  const cell = (name, big, note, v, fmt) => { const c = el("div", "cell"); c.append(el("h3", "", name), bigNum(big, note), area(v, fmt, fmt, name + " over time", 44, true)); cells.append(c); };
+  cell("Cost at API prices", money(cost), change(cost, add(prev, (r) => r.cost)), perSlot(rs, (r) => r.cost), money);
+  cell("Requests to models", whole(n), money(cost / n) + " each", per, whole);
+  cell("Tokens", short(add(rs, tokens)), short(add(rs, (r) => r.out)) + " written by models", perSlot(rs, tokens), short);
+  cell("Reused from cache", hitRate(rs).toFixed(0) + "%", "of what models read", perSlot(rs, (r) => r.cache).map((v, i) => ins[i] ? v / ins[i] * 100 : null), (v) => v.toFixed(0) + "%");
+  cell("Average reply time", secs(add(rs, (r) => r.ms) / n), "per request", perSlot(rs, (r) => r.ms).map((v, i) => per[i] ? v / per[i] : null), secs);
+  const [mn, f, fmt, axis] = MEASURE[mBy], by = {}, leg = el("div", "leg"); for (const m in FAM) { const l = rs.filter((r) => r.m === m), x = el("span"); by[m] = perSlot(l, f); x.append(el("i", "m-" + m), `${FAM[m]}, ${Math.round(add(l, f) / add(rs, f) * 100)}%`); leg.append(x); }
+  const over = pane(mn + " over time", [columns(by, fmt, axis, mn + " over time, by model", 216), leg], { side: pickSeg("Measure", Object.entries(MEASURE).map(([k, v]) => [k, v[0]]), mBy, (v) => { mBy = v; }) });
+  const where = pane("Where it went", mCut === "project" ? cut(rs, (r) => r.p, (p) => p.name, f, fmt, (p) => location.hash = "project/" + encodeURIComponent(p.slug)) : mCut === "chat" ? cut(rs, (r) => r.c, (c) => c.name, f, fmt, chatPanel, (c) => c.p.name) : cut(rs, (r) => r.who, whoName, f, fmt), { side: pickSeg("Split by", [["project", "Project"], ["chat", "Chat"], ["who", "What it was for"]], mCut, (v) => { mCut = v; }) });
+  const two = el("div", "split even"), tb = el("div", "tablebox"), t = el("table"), th = el("tr"), hd = el("thead"), bd = el("tbody"); two.append(over, where);
+  for (const [x, c] of [["Model", ""], ["Cost", "r"], ["Requests", "r"], ["Each request", "r opt"], ["Tokens read", "r opt"], ["Tokens written", "r opt"], ["From cache", "r"], ["Reply time", "r opt"]]) th.append(el("th", c, x)); hd.append(th);
+  for (const m in FAM) { const l = rs.filter((r) => r.m === m); if (!l.length) continue; const q = add(l, (r) => r.n), c = add(l, (r) => r.cost), r = el("tr"), d = el("td"), b = el("button"); b.append(mname(m)); d.append(b); r.onclick = () => { closePanel(); modelPanel(m, l); opener = b; }; r.append(d, el("td", "r", money(c)), el("td", "r", whole(q)), el("td", "r opt", "$" + (c / q).toFixed(3)), el("td", "r opt", short(add(l, (z) => z.fresh + z.save + z.cache))), el("td", "r opt", short(add(l, (z) => z.out))), el("td", "r", hitRate(l).toFixed(0) + "%"), el("td", "r opt", secs(add(l, (z) => z.ms) / q))); bd.append(r); }
+  t.append(hd, bd); tb.append(t); g.append(pane("Totals", [cells], { cls: "flush" }), two, pane("Each model", [tb], { cls: "flush", note: "Pick one for its details", mt: true }), el("p", "foot", "Cost is what this use would cost at API prices. Cowork does not report its model, so it is not counted here."));
+}
+function modelPanel(m, l) {
+  const q = add(l, (r) => r.n), c = add(l, (r) => r.cost);
+  openPanel(FAM[m], [{ 24: "Last 24 hours", 168: "Last 7 days", 0: "Since " + FIRSTDAY }[span], "Effort: " + (groupBy(l.filter((r) => r.effort), (r) => r.effort).sort((a, b) => b[1].length - a[1].length)[0] || ["not recorded"])[0]], (b) => {
+    const part = (title, key, label, fn) => { const rows = groupBy(l, key).map(([x, z]) => [x, add(z, (r) => r.cost)]).sort((x, y) => y[1] - x[1]); b.append(el("h3", "", title)); for (const [x, v] of rows.slice(0, 6)) { const i = item(b, "", label(x), v, fn && (() => fn(x)), rows[0][1]); i.lastChild.textContent = money(v); i.querySelector(".b").className = "b mb m-" + m; } rest(b, rows.length - 6); };
+    facts(b, [[money(c), "Cost"], [whole(q), "Requests"], [secs(add(l, (r) => r.ms) / q), "Reply time"]]); b.append(el("h3", "", "Cost over time"), columns({ [m]: perSlot(l, (r) => r.cost) }, money, axMoney, FAM[m] + " cost over time", 110));
+    b.append(el("h3", "", "Tokens")); for (const [x, k] of [["Reused from cache", "cache"], ["Saved to cache", "save"], ["Read new", "fresh"], ["Written", "out"]]) item(b, "", x, short(add(l, (r) => r[k])));
+    part("Cost by project", (r) => r.p, (p) => p.name, (p) => location.hash = "project/" + encodeURIComponent(p.slug)); part("Cost by chat", (r) => r.c, (c) => c.name, (c) => show(c)); part("Cost by what it was for", (r) => r.who, whoName);
+  });
+}

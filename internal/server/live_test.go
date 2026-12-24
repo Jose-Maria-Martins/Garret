@@ -285,7 +285,8 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 
 func TestScriptsAreServedAsJavaScript(t *testing.T) {
 	s, _ := newTest(t)
-	for _, name := range []string{"/common.js", "/now.js", "/sessions.js", "/session.js", "/models.js", "/agents.js", "/timeline.js", "/sites.js", "/files.js", "/data.js"} {
+	for _, name := range []string{"/base.js", "/load.js", "/graph.js", "/panel.js", "/charts.js", "/home.js", "/models.js", "/project.js", "/now.js", "/look.js",
+		"/timeline.js", "/sessions.js", "/agents.js", "/tools.js", "/sites.js", "/files.js", "/data.js", "/wrapped.js", "/shell.js"} {
 		rec := get(s, name)
 		if rec.Code != 200 {
 			t.Errorf("%s = %d", name, rec.Code)

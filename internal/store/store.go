@@ -4,9 +4,11 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
@@ -40,6 +42,10 @@ CREATE TABLE IF NOT EXISTS events (
   bytes_in INTEGER,
   bytes_out INTEGER,
   duration_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS looks (
+  id TEXT PRIMARY KEY,
+  at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
@@ -79,6 +85,39 @@ CREATE INDEX IF NOT EXISTS api_requests_session ON api_requests(session_id);
 CREATE UNIQUE INDEX IF NOT EXISTS api_requests_request ON api_requests(request_id) WHERE request_id <> '';
 `
 
+// added lists the columns that came after the first schema. Open adds the missing ones;
+// the rows already there get their values from Migrate.
+var added = []struct{ table, column, def string }{
+	{"events", "tool_use_id", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "prompt_id", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "mode", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "agent_id", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "agent_type", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "spawned_id", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "mcp_name", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "mcp_source", "TEXT NOT NULL DEFAULT ''"},
+	{"events", "partial", "INTEGER NOT NULL DEFAULT 0"},
+	{"api_requests", "agent_id", "TEXT NOT NULL DEFAULT ''"},
+}
+
+func addColumns(db *sql.DB) error {
+	for _, c := range added {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		_, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.def)
+		// Two commands may open an old database at once; the other one won.
+		if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	return nil
+}
+
 // Store is the database handle.
 type Store struct {
 	db   *sql.DB
@@ -102,7 +141,19 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	// A database with no table yet is new, and has nothing to migrate.
+	var tables int
+	err = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table'`).Scan(&tables)
+	if err == nil {
+		_, err = db.Exec(schema)
+	}
+	if err == nil {
+		err = addColumns(db)
+	}
+	if err == nil && tables == 0 {
+		_, err = db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -135,6 +186,13 @@ func (s *Store) InsertEvents(rawID int64, evs []adapter.Event) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertEvents(tx, rawID, evs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertEvents(tx *sql.Tx, rawID int64, evs []adapter.Event) error {
 	for _, e := range evs {
 		var ok any
 		if e.OK != nil {
@@ -144,15 +202,17 @@ func (s *Store) InsertEvents(rawID int64, evs []adapter.Event) error {
 				ok = 0
 			}
 		}
-		_, err := tx.Exec(`INSERT INTO events(raw_id, ts, agent, session_id, cwd, phase, kind, tool_name, target, domain, ok, bytes_in, bytes_out, duration_ms)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err := tx.Exec(`INSERT INTO events(raw_id, ts, agent, session_id, cwd, phase, kind, tool_name, target, domain, ok, bytes_in, bytes_out, duration_ms,
+tool_use_id, prompt_id, mode, agent_id, agent_type, spawned_id, mcp_name, mcp_source, partial)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			rawID, FormatTime(e.TS), e.Agent, e.SessionID, e.Cwd, e.Phase, e.Kind, e.ToolName, e.Target, e.Domain,
-			ok, ptr(e.BytesIn), ptr(e.BytesOut), ptr(e.DurationMS))
+			ok, ptr(e.BytesIn), ptr(e.BytesOut), ptr(e.DurationMS),
+			e.ToolUseID, e.PromptID, e.Mode, e.AgentID, e.AgentType, e.SpawnedID, e.MCPName, e.MCPSource, e.Partial)
 		if err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func ptr(p *int64) any {
@@ -162,47 +222,12 @@ func ptr(p *int64) any {
 	return *p
 }
 
-// ClearEvents empties the derived table.
-func (s *Store) ClearEvents() error {
-	_, err := s.db.Exec(`DELETE FROM events`)
-	return err
-}
-
 // Raw is one stored payload.
 type Raw struct {
 	ID         int64
 	ReceivedAt time.Time
 	Agent      string
 	Payload    string
-}
-
-// ForEachRaw walks events_raw in id order. Rows are read first so fn may write.
-func (s *Store) ForEachRaw(fn func(Raw) error) error {
-	rows, err := s.db.Query(`SELECT id, received_at, agent, payload FROM events_raw ORDER BY id`)
-	if err != nil {
-		return err
-	}
-	var all []Raw
-	for rows.Next() {
-		var r Raw
-		var ts string
-		if err := rows.Scan(&r.ID, &ts, &r.Agent, &r.Payload); err != nil {
-			rows.Close()
-			return err
-		}
-		r.ReceivedAt, _ = time.Parse(TimeFormat, ts)
-		all = append(all, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, r := range all {
-		if err := fn(r); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // GetRaw returns one raw row.
@@ -336,23 +361,89 @@ func (s *Store) AllEvents() ([]Row, error) {
 	return s.EventsBetween(time.Unix(0, 0), time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
 }
 
-// Rebuild empties events and derives it again from events_raw.
+// schemaVersion is the user_version of a database whose events carry every column.
+const schemaVersion = 2
+
+// rawBatch is how many raw rows Rebuild holds in memory at once.
+const rawBatch = 500
+
+// Migrate derives the events of a database written by an older Garret again, so that
+// the columns added since are filled. It does nothing once that has been done. Only the
+// recorder calls it, from its writer, before the first write.
+func (s *Store) Migrate() error {
+	var v int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v >= schemaVersion {
+		return nil
+	}
+	_, _, err := s.Rebuild()
+	return err
+}
+
+// Rebuild empties events and derives it again from events_raw, in one transaction, so a
+// failure or a crash leaves the old table whole.
 // It returns the number of raw rows read and events written.
 func (s *Store) Rebuild() (rawRows, events int, err error) {
-	if err := s.ClearEvents(); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return 0, 0, err
 	}
-	err = s.ForEachRaw(func(r Raw) error {
-		rawRows++
-		evs, derr := adapter.Derive(r.Agent, r.ReceivedAt, []byte(r.Payload))
-		if derr != nil {
-			log.Printf("rebuild: raw event %d (%s) not normalised: %v", r.ID, r.Agent, derr)
-			return nil
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM events`); err != nil {
+		return 0, 0, err
+	}
+	for last := int64(0); ; {
+		batch, err := rawAfter(tx, last)
+		if err != nil {
+			return 0, 0, err
 		}
-		events += len(evs)
-		return s.InsertEvents(r.ID, evs)
-	})
-	return rawRows, events, err
+		if len(batch) == 0 {
+			break
+		}
+		for _, r := range batch {
+			last = r.ID
+			rawRows++
+			evs, derr := adapter.Derive(r.Agent, r.ReceivedAt, []byte(r.Payload))
+			if derr != nil {
+				log.Printf("rebuild: raw event %d (%s) not normalised: %v", r.ID, r.Agent, derr)
+				continue
+			}
+			events += len(evs)
+			if err := insertEvents(tx, r.ID, evs); err != nil {
+				return 0, 0, err
+			}
+		}
+	}
+	// Model requests are not derived from raw rows; their new column comes from telemetry.
+	if _, err := tx.Exec(`UPDATE api_requests SET agent_id = COALESCE((SELECT json_extract(attrs,'$.agent_id') FROM telemetry WHERE telemetry.id = api_requests.telemetry_id), '') WHERE agent_id = ''`); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return 0, 0, err
+	}
+	return rawRows, events, tx.Commit()
+}
+
+// rawAfter returns the next batch of raw rows after id, in id order.
+func rawAfter(tx *sql.Tx, id int64) ([]Raw, error) {
+	rows, err := tx.Query(`SELECT id, received_at, agent, payload FROM events_raw WHERE id > ? ORDER BY id LIMIT ?`, id, rawBatch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Raw
+	for rows.Next() {
+		var r Raw
+		var ts string
+		if err := rows.Scan(&r.ID, &ts, &r.Agent, &r.Payload); err != nil {
+			return nil, err
+		}
+		r.ReceivedAt, _ = time.Parse(TimeFormat, ts)
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // LatestInventory returns the newest full inventory row (not a same_as link) for a
@@ -437,10 +528,10 @@ func (s *Store) InsertTelemetry(receivedAt time.Time, recs []telemetry.Record) e
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO api_requests(telemetry_id, ts, session_id, service, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, query_source, speed, effort, agent_name, prompt_id, request_id)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO api_requests(telemetry_id, ts, session_id, service, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, query_source, speed, effort, agent_name, prompt_id, request_id, agent_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, FormatTime(r.TS), r.SessionID, r.Service, a.Model, a.CostUSD, a.InputTokens, a.OutputTokens, a.CacheReadTokens, a.CacheCreationTokens,
-			a.DurationMS, a.QuerySource, a.Speed, a.Effort, a.AgentName, a.PromptID, a.RequestID); err != nil {
+			a.DurationMS, a.QuerySource, a.Speed, a.Effort, a.AgentName, a.PromptID, a.RequestID, a.AgentID); err != nil {
 			return err
 		}
 	}

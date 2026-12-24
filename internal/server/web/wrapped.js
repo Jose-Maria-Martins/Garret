@@ -1475,43 +1475,22 @@
 
   // ---- the route page ----
 
-  function weekLabel(d) {
-    return rangeLabel(d, true);
+  async function play(id, button) {
+    const my = ++seq;
+    week = id;
+    try {
+      const d = await G.api("/api/rewind?week=" + encodeURIComponent(week));
+      if (my !== seq) return;
+      data = d;
+      if (data.moves >= 1) openStory();
+      else button.textContent = "Nothing recorded this week";
+    } catch (e) {
+      button.textContent = "Could not load the story, try again";
+    }
   }
 
-  function render() {
-    const box = root();
-    if (!data) return;
-    box.replaceChildren();
+  function shareSettings() {
     const share = loadShare();
-
-    const nav = el("div", "left wr-weeknav");
-    const prevB = el("button", "btn", "←");
-    prevB.type = "button";
-    prevB.title = "Previous week";
-    prevB.setAttribute("aria-label", "Previous week");
-    prevB.disabled = !data.prev;
-    prevB.addEventListener("click", () => load(data.prev));
-    const nextB = el("button", "btn", "→");
-    nextB.type = "button";
-    nextB.title = "Next week";
-    nextB.setAttribute("aria-label", "Next week");
-    nextB.disabled = !data.next;
-    nextB.addEventListener("click", () => load(data.next));
-    nav.append(prevB, el("span", "wr-weeklabel", weekLabel(data)), nextB);
-    box.append(G.pageHead("Agents Wrapped", data.partial ? "Partial week, so far" : "", nav));
-
-    const empty = !(data.moves >= 1);
-    const cards = buildCards(data, screenShare());
-    const hero = el("div", "wr-intro");
-    const play = el("button", "btn wr-play", "Play");
-    play.type = "button";
-    play.disabled = empty || !cards.length;
-    play.addEventListener("click", () => openStory());
-    hero.append(play);
-    hero.append(el("p", "mu wr-cards", empty ? "Nothing recorded this week." : "Cards: " + cards.map((c) => CARD_NAMES[c.id] || c.id).join(", ") + "."));
-    box.append(G.pane(null, {}, hero));
-
     const sc = el("div");
     for (const [key, label] of SHARE_LABELS) {
       const l = el("label", "wr-check");
@@ -1522,35 +1501,51 @@
         const s = loadShare();
         s[key] = cb.checked;
         saveShare(s);
-        render();
       });
       l.append(cb, el("span", "", label));
       sc.append(l);
     }
     sc.append(el("p", "note", "Saved pictures and videos always follow these. The story on screen follows them too while Presentation mode is on. Nothing is uploaded."));
-    box.append(G.pane("Share settings", {}, sc));
-
-    box.append(el("p", "note", CREDITS));
-  }
-
-  async function load(w) {
-    const my = ++seq;
-    if (w !== undefined) week = w;
-    if (!data) root().replaceChildren(G.empty("Loading..."));
-    try {
-      const d = await G.api("/api/rewind?week=" + encodeURIComponent(week));
-      if (my !== seq) return;
-      data = d;
-      render();
-    } catch (e) {
-      if (my !== seq) return;
-      root().replaceChildren(G.empty("Could not load Agents Wrapped: " + e.message));
-    }
+    return [sc, el("p", "note", CREDITS)];
   }
 
   G.views.wrapped = {
-    show() { load(week); },
+    play, shareSettings,
     hide() { seq++; closeStory(); },
-    rerender: render,
   };
 })();
+
+/* ---------- the page: one card per fact, one row per week of the record ---------- */
+let story = null;
+// Monday to Sunday, newest first. Only weeks in which an agent did something.
+function weeksOfRecord() {
+  const out = [], first = -((H0.getDay() + 6) % 7), month = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  for (let d0 = first; d0 <= LASTDAY; d0 += 7) {
+    // A week with a handful of actions has no story to tell.
+    if (STEPS.reduce((n, s) => n + (dayOf(s.t) >= d0 && dayOf(s.t) < d0 + 7), 0) < 20) continue;
+    const a = stamp(d0 * 24), b = stamp((d0 + 6) * 24), thu = stamp((d0 + 3) * 24), jan4 = new Date(thu.getFullYear(), 0, 4);
+    const nr = 1 + Math.round(((dayNumber(thu) - dayNumber(jan4)) - 3 + (jan4.getDay() + 6) % 7) / 7);
+    out.push({ d0, id: thu.getFullYear() + "-W" + String(nr).padStart(2, "0"), name: a.getMonth() === b.getMonth() ? a.getDate() + " to " + month(b) : month(a) + " to " + month(b), full: d0 + 7 <= LASTDAY });
+  }
+  return out.reverse();
+}
+function weekFacts(w) {
+  const inside = (d) => d >= w.d0 && d < w.d0 + 7, l = STEPS.filter((s) => inside(dayOf(s.t))), top = (rows) => rows.sort((a, b) => b[1].length - a[1].length)[0], hour = top(groupBy(l, (s) => Math.floor(s.t / 60))), pr = top(groupBy(l, (s) => s.c.p.name)), cm = top(groupBy(l.filter((s) => s.k === "shell"), (s) => s.prog)), at = stamp(+hour[0]), when = at.toLocaleDateString("en-GB", { weekday: "long" }) + " at " + hh(at), files1 = new Set(l.filter((s) => s.k === "w" && s.file).map((s) => s.file)).size;
+  const reqs = PROJ.flatMap((p) => p.req).filter((r) => inside(Math.floor(r.x / 24)));
+  const out = [[when + " was your busiest hour.", plural(hour[1].length, "action") + " in sixty minutes."], [`${pr[0]} got ${Math.round(pr[1].length / l.length * 100)}% of the week.`, plural(pr[1].length, "action") + " in one project."]];
+  if (files1) out.push([`Your agents wrote to ${plural(files1, "file")}.`, whole(l.filter((s) => s.k === "r").length) + " times they only read one."]);
+  if (cm) out.push([`${cm[0]} ran ${plural(cm[1].length, "time")}.`, "Nothing else was typed as often."]);
+  if (reqs.length) out.push([money(add(reqs, (r) => r.cost)) + " at API prices.", `For ${plural(l.length, "action")} in ${plural(new Set(l.map((s) => s.c)).size, "chat")}.`]);
+  return out;
+}
+function wrappedPage() {
+  const g = pageTop("Wrapped"), view = window.Garret.views.wrapped, all = weeksOfRecord(), done = all.filter((w) => w.full), weeks = done.length ? done : all, settings = () => pane("Share settings", view.shareSettings(), { mt: true });
+  if (!weeks.length) return g.append(pane("Your week", [el("p", "mu", "No week to show yet. One shows up here once your agents have done 20 actions in it.")]), settings());
+  if (!story || !weeks.some((w) => w.id === story.w)) story = { w: weeks[0].id, i: 0 };
+  const pick = story, week = weeks.find((w) => w.id === pick.w), F = weekFacts(week), card = el("button", "slide"), bars = el("span", "prog"); pick.i = Math.min(pick.i, F.length - 1);
+  F.forEach((_, i) => bars.append(el("i", i <= pick.i ? "on" : ""))); card.append(bars, el("small", "", "Your week, " + week.name), el("strong", "", F[pick.i][0]), el("span", "sub1", F[pick.i][1]), el("span", "nx", pick.i < F.length - 1 ? "Next" : "Watch again"));
+  card.onclick = () => { pick.i = (pick.i + 1) % F.length; route(); document.querySelector(".slide").focus({ preventScroll: true }); }; card.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); pick.i = clamp(pick.i + d, 0, F.length - 1); route(); document.querySelector(".slide").focus({ preventScroll: true }); } };
+  const left = el("div", "stack"), acts = el("div", "acts"), playB = el("button", "btn wr-play", "Play"); playB.onclick = () => view.play(pick.w, playB); acts.append(playB); left.append(card, acts);
+  const low = el("div", "split mt0"); low.append(left, pane("Your weeks", limited("weeks", weeks, 12, "weeks").map((w) => { if (w instanceof Node) return w; const r = el("button", "rule"), t = el("span", "g", w.name); t.append(el("small", "", weekFacts(w)[0][0])); r.append(t); if (w.id === pick.w) r.setAttribute("aria-current", "true"); r.onclick = () => { story = { w: w.id, i: 0 }; route(); }; return r; }), { cls: "list", note: "A new one every Monday" })); g.append(low, settings());
+  if (pick.play) { pick.play = false; view.play(pick.w, playB); }
+}

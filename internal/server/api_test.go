@@ -2,7 +2,7 @@ package server
 
 import (
 	"encoding/json"
-	"net/url"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/Jose-Maria-Martins/Garret/internal/adapter"
+	"github.com/Jose-Maria-Martins/Garret/internal/app"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
-	"github.com/Jose-Maria-Martins/Garret/internal/telemetry"
 )
 
 func apiEvent(t *testing.T, st *store.Store, ts time.Time, sess, kind, tool, target, domain string) {
@@ -22,26 +22,6 @@ func apiEvent(t *testing.T, st *store.Store, ts time.Time, sess, kind, tool, tar
 	}
 	e := adapter.Event{TS: ts, Agent: "claude-code", SessionID: sess, Cwd: "/p", Phase: "after", Kind: kind, ToolName: tool, Target: target, Domain: domain}
 	if err := st.InsertEvents(id, []adapter.Event{e}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func apiLocal(month time.Month, day, h, m int) time.Time {
-	return time.Date(2026, month, day, h, m, 0, 0, time.Local)
-}
-
-func apiSeed(t *testing.T, st *store.Store) {
-	t.Helper()
-	// "edge" lives on the 9th at 23:59 and the 10th at 00:00.
-	apiEvent(t, st, apiLocal(3, 9, 23, 59), "edge", "file_read", "Read", "/p/a.go", "")
-	apiEvent(t, st, apiLocal(3, 10, 0, 0), "edge", "web_fetch", "WebFetch", "https://x.dev/", "x.dev")
-	apiEvent(t, st, apiLocal(3, 10, 9, 0), "other", "mcp_call", "mcp__gh__get", "gh/get", "")
-	apiEvent(t, st, apiLocal(3, 10, 9, 1), "other", "web_search", "WebSearch", "x.dev docs", "")
-	apiEvent(t, st, apiLocal(3, 10, 9, 2), "other", "prompt", "", "do the thing", "")
-	ts := apiLocal(3, 10, 9, 3)
-	rec := telemetry.Record{TS: ts, Name: telemetry.APIName, SessionID: "other", Service: "claude-code", Attrs: map[string]any{},
-		API: &telemetry.APIRequest{Model: "claude-opus-5-5", CostUSD: 1.25, InputTokens: 10, OutputTokens: 5, RequestID: "r1"}}
-	if err := st.InsertTelemetry(ts, []telemetry.Record{rec}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -60,118 +40,99 @@ func getJSON(t *testing.T, s *Server, path string, v any) {
 	}
 }
 
-func TestRangeEndpointsShapesAndEdges(t *testing.T) {
+func TestAppEndpoint(t *testing.T) {
 	s, st := newTest(t)
-	apiSeed(t, st)
-	day := func(d string) string { return "from=2026-03-" + d + "&to=2026-03-" + d }
-
-	var sessions []map[string]any
-	getJSON(t, s, "/api/sessions?"+day("10"), &sessions)
-	if len(sessions) != 2 {
-		t.Fatalf("the 10th has 2 sessions, got %d", len(sessions))
-	}
-	getJSON(t, s, "/api/sessions?"+day("09"), &sessions)
-	if len(sessions) != 1 || sessions[0]["id"] != "edge" || sessions[0]["tools"] != float64(2) {
-		t.Errorf("the 9th has edge, whole: %v", sessions)
-	}
-	getJSON(t, s, "/api/sessions?"+day("11"), &sessions)
-	if len(sessions) != 0 {
-		t.Errorf("the 11th is empty: %v", sessions)
-	}
-	if rec := get(s, "/api/sessions?"+day("11")); strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Errorf("an empty list is [], got %q", rec.Body.String())
-	}
-
-	var models struct {
-		Total struct {
-			Requests int `json:"requests"`
-		} `json:"total"`
-		Days    []struct{ Date string } `json:"days"`
-		ByAgent []map[string]any        `json:"by_agent"`
-	}
-	getJSON(t, s, "/api/models?from=2026-03-09&to=2026-03-11", &models)
-	if models.Total.Requests != 1 || len(models.Days) != 3 || len(models.ByAgent) != 1 {
-		t.Errorf("models: %+v", models)
-	}
-
-	var agents struct {
-		Surfaces  []map[string]any `json:"surfaces"`
-		Subagents []map[string]any `json:"subagents"`
-		MCP       []struct {
-			Server string `json:"server"`
-			Calls  int    `json:"calls"`
-		} `json:"mcp"`
-	}
-	getJSON(t, s, "/api/agents?"+day("10"), &agents)
-	if len(agents.MCP) != 1 || agents.MCP[0].Server != "gh" || agents.Subagents == nil {
-		t.Errorf("agents: %+v", agents)
-	}
-
-	var sites struct {
-		Sites []struct {
-			Domain   string `json:"domain"`
-			Visits   int    `json:"visits"`
-			Searches int    `json:"searches"`
-		} `json:"sites"`
-		Searches []map[string]any `json:"searches"`
-	}
-	getJSON(t, s, "/api/sites?"+day("10"), &sites)
-	if len(sites.Sites) != 1 || sites.Sites[0].Domain != "x.dev" || sites.Sites[0].Searches != 1 || len(sites.Searches) != 1 {
-		t.Errorf("sites: %+v", sites)
-	}
-
-	var files struct {
-		Files    []map[string]any `json:"files"`
-		Commands []map[string]any `json:"commands"`
-	}
-	getJSON(t, s, "/api/files?from=2026-03-09&to=2026-03-10", &files)
-	if len(files.Files) != 1 || files.Commands == nil {
-		t.Errorf("files: %+v", files)
-	}
-}
-
-func TestSessionEndpoint(t *testing.T) {
-	s, st := newTest(t)
-	apiSeed(t, st)
-	var d struct {
-		ID      string `json:"id"`
-		Start   string `json:"start"`
-		Prompts []struct {
-			Text   string `json:"text"`
-			Events []any  `json:"events"`
-		} `json:"prompts"`
-		Usage struct {
-			Requests int `json:"requests"`
-		} `json:"usage"`
-		Sites []map[string]any `json:"sites"`
-	}
-	getJSON(t, s, "/api/session/"+url.PathEscape("other"), &d)
-	if d.ID != "other" || d.Usage.Requests != 1 || len(d.Prompts) != 2 || d.Prompts[1].Text != "do the thing" {
-		t.Errorf("session: %+v", d)
-	}
-	if rec := get(s, "/api/session/nope"); rec.Code != 404 {
-		t.Errorf("unknown session = %d, want 404", rec.Code)
-	}
-}
-
-func TestRangeEndpointsRefuseBadInput(t *testing.T) {
-	s, _ := newTest(t)
-	for _, q := range []string{
-		"from=nope", "to=2026-13-01", "from=2026-03-11&to=2026-03-10",
-		"from=2025-01-01&to=2026-03-10", "from=2026-3-1",
-	} {
-		for _, p := range []string{"sessions", "models", "agents", "sites", "files"} {
-			if rec := get(s, "/api/"+p+"?"+q); rec.Code != 400 {
-				t.Errorf("/api/%s?%s = %d, want 400", p, q, rec.Code)
-			}
+	var empty map[string]any
+	getJSON(t, s, "/api/app", &empty)
+	for _, list := range []string{"chats", "subs", "asks", "steps", "reqs", "found", "cleared", "tools", "changed"} {
+		if l, ok := empty[list].([]any); !ok || len(l) != 0 {
+			t.Errorf("%s of an empty database = %v, want []", list, empty[list])
 		}
 	}
-	if rec := get(s, "/api/sessions"); rec.Code != 200 {
-		t.Errorf("no range means today, got %d", rec.Code)
+	if empty["days"] != float64(90) || empty["since"] != empty["now"] || empty["older"] != false {
+		t.Errorf("empty = %v", empty)
 	}
-	if rec := post(s, "/api/sessions", ""); rec.Code != 405 {
-		t.Errorf("POST /api/sessions = %d, want 405", rec.Code)
+
+	apiEvent(t, st, time.Now().Add(-time.Hour), "s", "file_read", "Read", "/p/a.go", "")
+	apiEvent(t, st, time.Now().AddDate(0, 0, -10), "s", "file_read", "Read", "/p/old.go", "")
+	var app struct {
+		Older bool             `json:"older"`
+		Steps []map[string]any `json:"steps"`
 	}
+	getJSON(t, s, "/api/app?days=1", &app)
+	if !app.Older || len(app.Steps) != 1 || app.Steps[0]["path"] != "/p/a.go" {
+		t.Errorf("one day = %+v", app)
+	}
+
+	for _, q := range []string{"days=0", "days=401", "days=nope"} {
+		if rec := get(s, "/api/app?"+q); rec.Code != 400 {
+			t.Errorf("/api/app?%s = %d, want 400", q, rec.Code)
+		}
+	}
+	if rec := post(s, "/api/app", ""); rec.Code != 405 {
+		t.Errorf("POST /api/app = %d, want 405", rec.Code)
+	}
+	for _, p := range []string{"day", "sessions", "session/x", "models", "agents", "sites", "files"} {
+		if rec := get(s, "/api/"+p); rec.Code != 404 {
+			t.Errorf("/api/%s = %d, want 404", p, rec.Code)
+		}
+	}
+	s.Drain()
+}
+
+func TestLooks(t *testing.T) {
+	s, st := newTest(t)
+	page := "http://" + app.Addr
+	look := func(path, origin string) int {
+		req := httptest.NewRequest("POST", page+path, nil)
+		req.RemoteAddr = "127.0.0.1:50000"
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	id := "delete:toolu_1"
+	for _, x := range []struct {
+		path, origin string
+		want         int
+	}{
+		{"/looks/" + id + "?fine=1", "", 403},
+		{"/looks/" + id + "?fine=1", "http://evil.example", 403},
+		{"/looks/" + id + "?fine=1", app.Addr, 403},                 // no scheme
+		{"/looks/" + id + "?fine=1", "http://localhost:47600", 403}, // another of our names
+		{"/looks/nonsense:toolu_1?fine=1", page, 400},
+		{"/looks/delete:" + strings.Repeat("x", 200) + "?fine=1", page, 400},
+		{"/looks/" + id, page, 400},
+		{"/looks/" + id + "?fine=2", page, 400},
+	} {
+		if got := look(x.path, x.origin); got != x.want {
+			t.Errorf("%s from %q = %d, want %d", x.path, x.origin, got, x.want)
+		}
+	}
+	if ids, _ := st.Looks(); len(ids) != 0 {
+		t.Fatalf("a refused request was stored: %v", ids)
+	}
+	for range 2 {
+		if got := look("/looks/"+id+"?fine=1", page); got != 204 {
+			t.Fatalf("fine=1 = %d", got)
+		}
+	}
+	var reply struct {
+		Cleared []string `json:"cleared"`
+	}
+	getJSON(t, s, "/api/app", &reply)
+	if len(reply.Cleared) != 1 || reply.Cleared[0] != id {
+		t.Errorf("cleared = %v", reply.Cleared)
+	}
+	if got := look("/looks/"+id+"?fine=0", page); got != 204 {
+		t.Fatalf("fine=0 = %d", got)
+	}
+	if ids, _ := st.Looks(); len(ids) != 0 {
+		t.Errorf("after fine=0: %v", ids)
+	}
+	s.Drain()
 }
 
 func TestDataEndpointHidesServerSecrets(t *testing.T) {

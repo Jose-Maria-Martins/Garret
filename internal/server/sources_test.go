@@ -58,12 +58,11 @@ func TestSessionStartStoresInventoryThenLinksWhenUnchanged(t *testing.T) {
 	s.Drain()
 
 	var inv []store.Raw
-	st.ForEachRaw(func(r store.Raw) error {
+	for _, r := range allRaw(st) {
 		if r.Agent == "inventory" {
 			inv = append(inv, r)
 		}
-		return nil
-	})
+	}
 	if len(inv) != 3 {
 		t.Fatalf("%d inventory rows, want 3", len(inv))
 	}
@@ -175,12 +174,11 @@ func TestWatcherFollowsSessionsAndFileChangesGoThroughTheWriter(t *testing.T) {
 	s.Drain()
 
 	var raw store.Raw
-	st.ForEachRaw(func(r store.Raw) error {
+	for _, r := range allRaw(st) {
 		if r.Agent == "fs" {
 			raw = r
 		}
-		return nil
-	})
+	}
 	var c watch.Change
 	if err := json.Unmarshal([]byte(raw.Payload), &c); err != nil {
 		t.Fatalf("no fs row: %q", raw.Payload)
@@ -216,6 +214,17 @@ func TestWatcherFollowsSessionsAndFileChangesGoThroughTheWriter(t *testing.T) {
 	}
 }
 
+// allRaw reads every raw row; their ids run from 1 with no gap.
+func allRaw(st *store.Store) (out []store.Raw) {
+	for id := int64(1); ; id++ {
+		r, err := st.GetRaw(id)
+		if err != nil {
+			return out
+		}
+		out = append(out, r)
+	}
+}
+
 func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
@@ -225,7 +234,7 @@ func TestDashboardHasStatusDotChangedFilesAndInstalled(t *testing.T) {
 	s, _ := newTest(t)
 	for path, wants := range map[string][]string{
 		"/":          {`id="dot"`, `id="recText"`},
-		"/common.js": {"/api/status", "setInterval(pollStatus, 10000)"},
+		"/base.js":   {"/api/status", "setInterval(pollStatus, 10000)"},
 		"/files.js":  {"Changed by commands"},
 		"/data.js":   {"installed"},
 		"/style.css": {"#dot.on"},

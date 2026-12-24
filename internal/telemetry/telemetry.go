@@ -48,6 +48,7 @@ type APIRequest struct {
 	Speed               string
 	Effort              string
 	AgentName           string
+	AgentID             string // the subagent run, "" for the main loop
 	PromptID            string
 	RequestID           string
 }
@@ -233,6 +234,7 @@ func Parse(body []byte, at time.Time) ([]Record, error) {
 						Speed:               str(a, "speed"),
 						Effort:              str(a, "effort"),
 						AgentName:           str(a, "agent.name"),
+						AgentID:             str(a, "agent_id"),
 						PromptID:            str(a, "prompt.id"),
 						RequestID:           str(a, "request_id"),
 					}
