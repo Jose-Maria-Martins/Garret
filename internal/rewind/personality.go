@@ -104,13 +104,15 @@ func cardsOf(w *Wrapped) []string {
 	if w.Moves == 0 {
 		return []string{"cover", "personality", "wrap"}
 	}
-	titled := 0
-	if len(w.Projects) > 0 {
-		for _, c := range w.Projects[0].Conversations {
+	chats := false // a project with two titled conversations
+	for _, p := range w.Projects {
+		titled := 0
+		for _, c := range p.Conversations {
 			if c.Title != "" {
 				titled++
 			}
 		}
+		chats = chats || titled >= 2
 	}
 	night := w.Personality.ID != "night"
 	rules := []struct {
@@ -122,7 +124,7 @@ func cardsOf(w *Wrapped) []string {
 		{"genres", len(w.Genres) >= 2},
 		{"sites", len(w.Sites.Top) >= 2},
 		{"projects", len(w.Projects) >= 2},
-		{"conversations", titled >= 2},
+		{"conversations", chats},
 		{"languages", w.Behind.FilesWritten >= 3 && len(w.Languages) >= 1},
 		{"commands", w.commandTotal >= 5},
 		{"tools", len(w.MCP)+len(w.Skills) >= 1},

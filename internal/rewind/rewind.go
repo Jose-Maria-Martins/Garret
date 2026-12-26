@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Jose-Maria-Martins/Garret/internal/record"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
 )
@@ -51,8 +52,9 @@ type Wrapped struct {
 	Personality Personality `json:"personality"`
 	Cards       []string    `json:"cards"`
 
-	activeSessions int // sessions that made at least one move
-	commandTotal   int // shell command words counted, before the top 5 cut
+	activeSessions int            // sessions that made at least one move
+	commandTotal   int            // shell command words counted, before the top 5 cut
+	projects       map[string]int // moves per project folder, before the top 6 cut
 }
 
 // Surface is the sessions on one surface.
@@ -89,13 +91,17 @@ type Conversation struct {
 	Moves    int    `json:"moves"`
 }
 
-// Project is the work in one folder.
+// Project is the work of the chats started in one folder.
 type Project struct {
 	Folder        string         `json:"folder"`
+	Chat          bool           `json:"chat"` // started without a folder: Folder is the chat's title
 	Moves         int            `json:"moves"`
+	LastMoves     *int           `json:"last_moves"` // the week before; nil when that week has no moves
 	Sessions      int            `json:"sessions"`
 	ActiveMS      int64          `json:"active_ms"`
 	Conversations []Conversation `json:"conversations"`
+
+	path, key string
 }
 
 // Language is the files written in one language.
@@ -175,8 +181,12 @@ type Longest struct {
 // weeks have usage.
 type Versus struct {
 	Sessions [2]int      `json:"sessions"`
+	Prompts  [2]int      `json:"prompts"`
 	Moves    [2]int      `json:"moves"`
+	ActiveMS [2]int64    `json:"active_ms"`
+	NightPct [2]int      `json:"night_pct"`
 	CostUSD  *[2]float64 `json:"cost_usd"`
+	LastDays []int       `json:"last_days"` // moves on each day of last week, Monday first
 }
 
 // Week builds Agents Wrapped for an ISO week such as "2026-W48"; "" is the week that
@@ -200,7 +210,11 @@ func Week(st *store.Store, week string, now time.Time) (*Wrapped, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := build(sum, pc, mon)
+	folders, err := record.Folders(st)
+	if err != nil {
+		return nil, err
+	}
+	w := build(sum, pc, mon, folders)
 	w.Week = weekName(mon)
 	w.Partial = now.Before(next)
 	if first, err := st.FirstEvent(); err != nil {
@@ -216,7 +230,7 @@ func Week(st *store.Store, week string, now time.Time) (*Wrapped, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.VsLastWeek = versus(w, prevSum, mon.AddDate(0, 0, -7))
+	w.VsLastWeek = versus(w, prevSum, mon.AddDate(0, 0, -7), folders)
 	w.Personality = personalityOf(w)
 	w.Cards = cardsOf(w)
 	return w, nil
@@ -279,9 +293,9 @@ func coworkSet(sum summary.DaySummary) map[string]bool {
 	return m
 }
 
-// build derives every number of the week from the summary and the payload counts.
-// Personality and cards are left to the caller.
-func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapped {
+// build derives every number of the week from the summary, the payload counts and the
+// project folder of each session. Personality and cards are left to the caller.
+func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time, folders map[string]string) *Wrapped {
 	w := &Wrapped{
 		From: mon.Format("2006-01-02"), To: mon.AddDate(0, 0, 6).Format("2006-01-02"),
 		Surfaces: []Surface{}, Genres: []Genre{}, Sites: Sites{Top: []Site{}}, Projects: []Project{},
@@ -302,7 +316,6 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 	files := map[string]bool{}
 	var allTimes []time.Time
 	infos := make([]sessionInfo, 0, len(sum.Sessions))
-	projMoves := counter{}
 	night := 0
 	for _, s := range sum.Sessions {
 		si := sessionInfo{s: s}
@@ -333,9 +346,6 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 				if h := lt.Hour(); h >= 22 || h < 6 {
 					night++
 				}
-			}
-			if f := folderOf(e.Cwd); f != "" {
-				projMoves[f]++
 			}
 			switch e.Kind {
 			case "web_fetch":
@@ -426,12 +436,8 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 
 	// Sessions, surfaces, projects, the longest session.
 	surfaces := counter{}
-	type proj struct {
-		sessions int
-		activeMS int64
-		convs    []Conversation
-	}
-	projs := map[string]*proj{}
+	projs := map[string]*Project{}
+	var longest *Project
 	for _, si := range infos {
 		if !si.counts(cw[si.s.ID]) {
 			continue
@@ -442,44 +448,68 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time) *Wrapp
 			continue
 		}
 		w.activeSessions++
-		folder := folderOf(si.s.Cwd)
-		if si.activeMS > w.Longest.ActiveMS {
-			w.Longest = Longest{Folder: folder, Title: si.s.Title, ActiveMS: si.activeMS}
+		folder := folders[si.s.ID]
+		key := folderKey(folder)
+		p := projs[key]
+		if p == nil && key != "" {
+			p = &Project{Folder: baseName(folder), Conversations: []Conversation{}, path: folder, key: key}
+			if isWorkspace(folder) {
+				p.Chat, p.Folder = true, si.s.Title
+				if p.Folder == "" {
+					p.Folder = "Untitled chat"
+				}
+			}
+			projs[key] = p
 		}
-		if folder == "" {
+		if si.activeMS > w.Longest.ActiveMS {
+			w.Longest = Longest{Title: si.s.Title, ActiveMS: si.activeMS}
+			longest = p
+		}
+		if p == nil {
 			continue
 		}
-		p := projs[folder]
-		if p == nil {
-			p = &proj{}
-			projs[folder] = p
+		p.Sessions++
+		p.Moves += si.moves
+		p.ActiveMS += si.activeMS
+		p.Conversations = append(p.Conversations, Conversation{Title: si.s.Title, ActiveMS: si.activeMS, Moves: si.moves})
+	}
+	// Two folders with the same name are told apart by the folder they are in.
+	same := counter{}
+	for _, p := range projs {
+		same[strings.ToLower(p.Folder)]++
+	}
+	for _, p := range projs {
+		if !p.Chat && same[strings.ToLower(p.Folder)] > 1 {
+			p.Folder = baseName(strings.TrimSuffix(strings.TrimRight(p.path, `/\`), p.Folder)) + "/" + p.Folder
 		}
-		p.sessions++
-		p.activeMS += si.activeMS
-		p.convs = append(p.convs, Conversation{Title: si.s.Title, ActiveMS: si.activeMS, Moves: si.moves})
+	}
+	if longest != nil {
+		w.Longest.Folder = longest.Folder
 	}
 	for _, e := range surfaces.top(0) {
 		w.Surfaces = append(w.Surfaces, Surface{Name: e.name, Sessions: e.n})
 	}
-	for _, e := range projMoves.top(6) {
-		p := projs[e.name]
-		pr := Project{Folder: e.name, Moves: e.n, Conversations: []Conversation{}}
-		if p != nil {
-			pr.Sessions, pr.ActiveMS = p.sessions, p.activeMS
-			sort.SliceStable(p.convs, func(i, j int) bool {
-				a, b := p.convs[i], p.convs[j]
-				if a.ActiveMS != b.ActiveMS {
-					return a.ActiveMS > b.ActiveMS
-				}
-				return a.Moves > b.Moves
-			})
-			pr.Conversations = p.convs
-			if len(pr.Conversations) > 6 {
-				pr.Conversations = pr.Conversations[:6]
+	w.projects = map[string]int{}
+	for _, p := range projs {
+		w.projects[p.key] = p.Moves
+		sort.SliceStable(p.Conversations, func(i, j int) bool {
+			a, b := p.Conversations[i], p.Conversations[j]
+			if a.ActiveMS != b.ActiveMS {
+				return a.ActiveMS > b.ActiveMS
 			}
-		}
-		w.Projects = append(w.Projects, pr)
+			return a.Moves > b.Moves
+		})
+		p.Conversations = p.Conversations[:min(len(p.Conversations), 6)]
+		w.Projects = append(w.Projects, *p)
 	}
+	sort.Slice(w.Projects, func(i, j int) bool {
+		a, b := w.Projects[i], w.Projects[j]
+		if a.Moves != b.Moves {
+			return a.Moves > b.Moves
+		}
+		return a.key < b.key
+	})
+	w.Projects = w.Projects[:min(len(w.Projects), 6)]
 
 	// Subagents.
 	type sub struct {
@@ -533,13 +563,24 @@ func usageOf(u *summary.Usage) *Usage {
 	return out
 }
 
-// versus compares the week with the one before. It is nil when last week had no moves.
-func versus(w *Wrapped, last summary.DaySummary, lastMon time.Time) *Versus {
-	lw := build(last, store.PayloadCounts{}, lastMon)
+// versus compares the week with the one before, and fills in LastMoves of its projects.
+// It is nil when last week had no moves.
+func versus(w *Wrapped, last summary.DaySummary, lastMon time.Time, folders map[string]string) *Versus {
+	lw := build(last, store.PayloadCounts{}, lastMon, folders)
 	if lw.Moves == 0 {
 		return nil
 	}
-	v := &Versus{Sessions: [2]int{w.Sessions, lw.Sessions}, Moves: [2]int{w.Moves, lw.Moves}}
+	for i := range w.Projects {
+		n := lw.projects[w.Projects[i].key]
+		w.Projects[i].LastMoves = &n
+	}
+	v := &Versus{
+		Sessions: [2]int{w.Sessions, lw.Sessions}, Prompts: [2]int{w.Prompts, lw.Prompts}, Moves: [2]int{w.Moves, lw.Moves},
+		ActiveMS: [2]int64{w.ActiveMS, lw.ActiveMS}, NightPct: [2]int{w.NightPct, lw.NightPct},
+	}
+	for _, d := range lw.Days {
+		v.LastDays = append(v.LastDays, d.Moves)
+	}
 	if w.Usage != nil && lw.Usage != nil {
 		v.CostUSD = &[2]float64{w.Usage.CostUSD, lw.Usage.CostUSD}
 	}

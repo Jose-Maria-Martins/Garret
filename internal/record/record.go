@@ -436,6 +436,24 @@ func chatsOf(rows []store.Step, from int64) map[string]*chat {
 	return chats
 }
 
+// Folders returns the project folder of every chat, as the pages group them: where it
+// started, or the repository when that is a git worktree.
+func Folders(st *store.Store) (map[string]string, error) {
+	folders, err := st.FirstFolders()
+	if err != nil {
+		return nil, err
+	}
+	var cwds []string
+	for _, cwd := range folders {
+		cwds = append(cwds, cwd)
+	}
+	sort.Strings(cwds)
+	for id, cwd := range folders {
+		folders[id] = repoOf(cwd, cwds)
+	}
+	return folders, nil
+}
+
 var worktree = regexp.MustCompile(`[/\\](\.claude[/\\]worktrees|\.claude-worktrees)[/\\]`)
 
 // repoOf is the repository a git worktree folder belongs to; any other folder is itself.

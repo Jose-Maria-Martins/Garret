@@ -50,6 +50,8 @@
   const VIDEO_TIP = "For a hit song on Instagram, save it silent and add the song with Instagram's music sticker.";
   const CREDITS = "Music: Midnight Drive by congusbongus, Slampe and Glitch Stairs by Fupi. All CC0, from OpenGameArt.";
 
+  const WEEK_DAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
   // Set to false to draw the PNG straight onto the canvas instead of through an SVG image.
   const PNG_VIA_SVG = true;
 
@@ -115,9 +117,12 @@
   const skillName = (n) => String(n || "").split(":").pop();
   const plural = (n, one, many) => (n === 1 ? one : many);
 
+  // A chat started without a folder goes by its title, so it needs both settings.
+  const named = (p, s) => s.projects && (!p.chat || s.titles);
+
   function projectName(i, s) {
     const p = (data.projects || [])[i];
-    if (s.projects) return p && p.folder ? p.folder : "(unknown folder)";
+    if (p && named(p, s)) return p.folder || "(unknown folder)";
     return "Project " + (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
   }
 
@@ -125,6 +130,14 @@
     if (!s.titles) return "Conversation " + (j + 1);
     const t = String(title || "").trim();
     return t || "Untitled conversation";
+  }
+
+  // This week next to the one before, or "" when they can't be compared. Under 20 moves a ratio says little.
+  function against(d, now, then) {
+    if (d.partial || !d.vs_last_week || !(then >= 20)) return "";
+    const ch = Math.round(((now - then) / then) * 100);
+    if (Math.abs(ch) <= 2) return "about the same as the week before";
+    return (now >= 3 * then ? Math.round(now / then) + " times" : Math.abs(ch) + "% " + (ch > 0 ? "more than" : "less than")) + " the week before";
   }
 
   // ---- card models ----
@@ -139,6 +152,40 @@
 
   function barRows(list, max) {
     return list.map((r) => Object.assign({}, r, { pct: max > 0 ? (r.v / max) * 100 : 0 }));
+  }
+
+  // How the top project did the week before.
+  function topVs(d, s) {
+    const p = d.projects[0], vs = against(d, p.moves, p.last_moves);
+    if (vs) return [Txt(projectName(0, s) + ": " + vs + ".")];
+    if (d.partial || p.last_moves == null) return [];
+    return [Txt(projectName(0, s) + (p.last_moves ? " had only " + p.last_moves + plural(p.last_moves, " move", " moves") : " wasn't there") + " the week before.")];
+  }
+
+  const TIMES = ["", "", "Twice", "Three times", "Four times", "Five times", "Six times", "Seven times", "Eight times", "Nine times"];
+  const PARTS = ["", "", "Half", "A third of", "A quarter of"];
+
+  // The biggest change of the week in a few words: "Three times the hours."
+  function weekHeadline(v) {
+    const all = [[v.active_ms, "the hours", "more hours", "fewer hours"], [v.moves, "the work", "more work", "less work"]];
+    if (v.cost_usd) all.push([v.cost_usd, "the bill", "more spent", "less spent"]);
+    const size = ([a, b]) => (a > 0 && b > 0 ? Math.abs(Math.log(a / b)) : 0);
+    const [p, noun, more, less] = all.reduce((x, y) => (size(y[0]) > size(x[0]) ? y : x));
+    if (size(p) < 0.1) return "Much the same week.";
+    const r = p[0] / p[1], up = Math.round(r), down = Math.round(1 / r);
+    if (r >= 1.9) return (Math.abs(r - up) <= 0.15 * up / 2 ? TIMES[up] || num(up) + " times" : r.toFixed(1) + " times") + " " + noun + ".";
+    if (PARTS[down] && down > 1 && Math.abs(1 / r - down) <= 0.15) return PARTS[down] + " " + noun + ".";
+    return Math.round(Math.abs(r - 1) * 100) + "% " + (r > 1 ? more : less) + ".";
+  }
+
+  // Why the week was bigger or smaller: more prompts, or more moves for each one.
+  function weekReason(v) {
+    if (!(v.prompts[0] > 0 && v.prompts[1] > 0 && v.moves[0] > 0 && v.moves[1] > 0)) return "";
+    const each = [0, 1].map((i) => v.moves[i] / v.prompts[i]), n = each.map((x) => num(Math.max(1, x))), q = each[0] / each[1], asked = v.prompts[0] / v.prompts[1];
+    if (q >= 1.15 && n[0] !== n[1]) return "Each prompt went further: " + n[0] + " moves, up from " + n[1] + ".";
+    if (q <= 0.85 && n[0] !== n[1]) return "Each prompt took less: " + n[0] + " moves, down from " + n[1] + ".";
+    const still = "each prompt still got about " + n[0] + " " + (n[0] === "1" ? "move" : "moves") + ".";
+    return asked >= 1.15 ? "You asked for more, and " + still : asked <= 0.85 ? "You asked for less, but " + still : "You asked about as often, and " + still;
   }
 
   const BUILD = {
@@ -162,6 +209,8 @@
       b.push(Big(num(d.moves), { size: 16, hero: true, count: intCount(d.moves) }));
       b.push(Txt("moves", { size: 5, fam: "serif", hero: true }));
       if (d.prompts > 0) b.push(Txt("About " + Math.round(d.per_prompt) + " tool calls for every prompt."));
+      const vs = d.vs_last_week && against(d, d.moves, d.vs_last_week.moves[1]);
+      if (vs) b.push(Txt(vs.charAt(0).toUpperCase() + vs.slice(1) + "."));
       return b;
     },
 
@@ -195,17 +244,16 @@
       const max = Math.max(...p.map((x) => x.moves), 1);
       return [K("HOTTEST PROJECTS"),
         Rows(barRows(p.map((x, i) => ({ l: projectName(i, s), r: num(x.moves), v: x.moves })), max)),
-        Note("Moves per project folder.")];
+        ...topVs(d, s), Note("Moves per project.")];
     },
 
     conversations(d, s) {
-      const p = (d.projects || [])[0];
-      if (!p) return null;
-      const convs = p.conversations || [];
-      if (convs.length < 2) return null;
+      const i = (d.projects || []).findIndex((x) => (x.conversations || []).filter((c) => c.title).length >= 2);
+      if (i < 0) return null;
+      const p = d.projects[i], convs = p.conversations;
       const n = Math.max(p.sessions || 0, convs.length);
       const longest = Math.max(...convs.map((c) => c.active_ms || 0));
-      const kick = s.projects ? "IN " + String(p.folder || "").toUpperCase() : "IN YOUR TOP PROJECT";
+      const kick = named(p, s) ? "IN " + String(p.folder || "").toUpperCase() : i ? "IN " + projectName(i, s).toUpperCase() : "IN YOUR TOP PROJECT";
       return [K(kick),
         Big(num(n) + " conversations.", { size: 12, hero: true, count: intCount(n, (v) => num(v) + " conversations.") }),
         Rows(convs.slice(0, 5).map((c, j) => ({ l: convTitle(c.title, j, s), r: G.dur(c.active_ms || 0) })), { size: 3 }),
@@ -307,30 +355,20 @@
     night(d) {
       if (!(d.night_pct > 0)) return null;
       return [K("AFTER DARK"), Big(d.night_pct + "%", { size: 16, hero: true, count: intCount(d.night_pct, (v) => Math.round(v) + "%") }),
-        Txt("of its moves came after 22:00.", { size: 3.4 })];
+        Txt("of its moves came after 22:00.", { size: 3.4 }), ...(d.vs_last_week && !d.partial ? [Txt("The week before: " + d.vs_last_week.night_pct[1] + "%.")] : [])];
     },
 
     versus(d) {
       const v = d.vs_last_week;
-      if (!v) return null;
-      const change = (a, b) => {
-        if (b > 0) {
-          const ch = Math.round(((a - b) / b) * 100);
-          if (Math.abs(ch) <= 2) return "= same";
-          return (ch > 0 ? "↑ " : "↓ ") + Math.abs(ch) + "%";
-        }
-        return a > 0 ? "↑ new" : "= same";
-      };
-      const rows = [], last = [];
-      const row = (label, pair, fmt, unit) => {
-        rows.push({ l: label, r: fmt(pair[0]) + "  " + change(pair[0], pair[1]) });
-        last.push(fmt(pair[1]) + unit);
-      };
-      if (v.sessions) row("Sessions", v.sessions, num, " sessions");
-      if (v.moves) row("Moves", v.moves, num, " moves");
-      if (v.cost_usd && v.cost_usd[0] != null && v.cost_usd[1] != null) row("Cost", v.cost_usd, G.money, "");
-      if (!rows.length) return null;
-      return [K("VS LAST WEEK"), Rows(rows, { size: 3.8 }), Txt("Last week: " + last.join(", ") + ".", { size: 2.6, op: 0.8 })];
+      if (!v || d.partial) return null;
+      const rows = [["Prompts", v.prompts, num], ["Moves", v.moves, num], ["Time", v.active_ms, G.dur]];
+      if (v.cost_usd) rows.push(["Cost", v.cost_usd, G.money]);
+      const b = [K("VS LAST WEEK"), Big(weekHeadline(v), { size: 9.6, hero: true })];
+      const why = weekReason(v);
+      if (why) b.push(Txt(why, { size: 2.8 }));
+      b.push({ t: "week", now: d.days.map((x) => x.moves), last: v.last_days });
+      b.push(Rows(rows.map(([l, p, fmt]) => ({ l, r: fmt(p[1]) + " → " + fmt(p[0]) })), { size: 3 }));
+      return b;
     },
 
     personality(d) {
@@ -513,6 +551,20 @@
           }
           for (const i of [0, 6, 12, 18, 23]) text(x + i * (bw + gap) + bw / 2, y + ch + 2.6 * k, pad(i), "mono", 400, 1.8 * k, 0.7, "middle");
           y += ch + 4 * k;
+        } else if (b.t === "week") {
+          const ch = 13 * k, gap = 1.4 * k, bw = (w - 6 * gap) / 7, max = Math.max(...b.now, ...b.last, 1);
+          for (let i = 0; i < 7; i++) {
+            const bx = x + i * (bw + gap), lh = Math.max(0.35 * k, (b.last[i] / max) * ch), nh = Math.max(0.35 * k, (b.now[i] / max) * ch * prog.bars);
+            rect(bx, y + 1.5 * k + ch - lh, bw, lh, 0.28, 0.4 * k);
+            rect(bx + bw * 0.25, y + 1.5 * k + ch - nh, bw * 0.5, nh, 1, 0.4 * k);
+            text(bx + bw / 2, y + ch + 4.2 * k, WEEK_DAYS[i], "mono", 400, 1.8 * k, 0.7, "middle");
+          }
+          const ly = y + ch + 7.6 * k, half = textW("sans", 400, 2.2 * k, 0, "This week") + 5 * k;
+          rect(x, ly - 1.5 * k, 0.9 * k, 1.5 * k, 1, 0.2 * k);
+          text(x + 1.8 * k, ly, "This week", "sans", 400, 2.2 * k, 0.8);
+          rect(x + half, ly - 1.5 * k, 1.8 * k, 1.5 * k, 0.28, 0.2 * k);
+          text(x + half + 2.7 * k, ly, "The week before", "sans", 400, 2.2 * k, 0.8);
+          y += ch + 10.4 * k;
         } else if (b.t === "grid") {
           const cw = (w - 2 * k) / 2;
           for (let i = 0; i < b.cells.length; i += 2) {
@@ -894,6 +946,27 @@
       const ticks = el("div", "wr-hticks");
       for (let i = 0; i < 24; i++) ticks.append(el("span", "", [0, 6, 12, 18, 23].includes(i) ? pad(i) : ""));
       box.append(bars, ticks);
+      return rise(box);
+    }
+    if (b.t === "week") {
+      const box = el("div", "wr-week"), bars = el("div", "wr-wbars"), key = el("div", "wr-wkey"), max = Math.max(...b.now, ...b.last, 1);
+      WEEK_DAYS.forEach((name, i) => {
+        const day = el("div", "wr-wd"), col = el("div", "wr-wcol");
+        for (const [cls, n] of [["was", b.last[i]], ["is", b.now[i]]]) {
+          const bar = el("i", "wr-wb " + cls);
+          bar.style.setProperty("--h", Math.max(2, (n / max) * 100) + "%");
+          bar.style.setProperty("--d", 200 + i * 60 + "ms");
+          col.append(bar);
+        }
+        day.append(col, el("span", "", name));
+        bars.append(day);
+      });
+      for (const [cls, name] of [["is", "This week"], ["was", "The week before"]]) {
+        const s = el("span", "", name);
+        s.prepend(el("i", cls));
+        key.append(s);
+      }
+      box.append(bars, key);
       return rise(box);
     }
     if (b.t === "grid") {

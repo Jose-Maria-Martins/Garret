@@ -19,6 +19,25 @@ func (s *Store) FirstEvent() (time.Time, error) {
 	return time.Parse(TimeFormat, ts.String)
 }
 
+// FirstFolders returns the first folder recorded for each session.
+func (s *Store) FirstFolders() (map[string]string, error) {
+	// With MIN, SQLite takes cwd from the row that holds the minimum.
+	rows, err := s.db.Query(`SELECT session_id, cwd, MIN(ts) FROM events WHERE session_id != '' AND cwd != '' GROUP BY session_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, cwd, ts string
+		if err := rows.Scan(&id, &cwd, &ts); err != nil {
+			return nil, err
+		}
+		out[id] = cwd
+	}
+	return out, rows.Err()
+}
+
 // PayloadCounts are numbers read out of stored hook payloads. Only counts and skill
 // names leave this package, never any payload text.
 type PayloadCounts struct {

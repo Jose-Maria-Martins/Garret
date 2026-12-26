@@ -37,16 +37,68 @@ func TestCommandWords(t *testing.T) {
 	}
 }
 
-func TestFolderOf(t *testing.T) {
-	for cwd, want := range map[string]string{
-		`C:\Code\proj`:           "proj",
-		"/home/u/scratch-2026-1": "scratch-2026-1",
-		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123`:     "No folder",
-		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123\web`: "No folder",
+func TestIsWorkspace(t *testing.T) {
+	for cwd, want := range map[string]bool{
+		`C:\Code\proj`:           false,
+		"/home/u/scratch-2026-1": false,
+		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123`:     true,
+		`C:\X\scratch-workspaces\a\b\scratch-2026-01-02-abc123\web`: true,
 	} {
-		if got := folderOf(cwd); got != want {
-			t.Errorf("folderOf(%q) = %q, want %q", cwd, got, want)
+		if got := isWorkspace(cwd); got != want {
+			t.Errorf("isWorkspace(%q) = %v, want %v", cwd, got, want)
 		}
+	}
+}
+
+// Projects are grouped by where each chat started, as on the other pages.
+func TestWeekProjects(t *testing.T) {
+	st := newStore(t)
+	n := 0
+	moves := func(day int, sess, cwd string, count int) {
+		for range count {
+			n++
+			event(t, st, time.Date(2026, 11, day, 10, 0, n, 0, time.Local), sess, cwd, "after", "shell", "Bash", "ls", "", nil)
+		}
+	}
+	title := func(day int, sess, title string) {
+		body := `{"hook_event_name":"UserPromptSubmit","session_id":"` + sess + `","session_title":"` + title + `"}`
+		if _, err := st.InsertRaw("claude-code", time.Date(2026, 11, day, 9, 0, 0, 0, time.Local), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const scratch = `C:\X\scratch-workspaces\a\scratch-2026-01-02-`
+	moves(17, "app", `C:\Code\App`, 3) // the week before
+	moves(24, "app", `C:\Code\App\web\ui`, 4)
+	moves(24, "tree", `C:\Code\App\.claude\worktrees\x`, 2)
+	moves(24, "map", scratch+"abc", 1)
+	moves(24, "map", scratch+`abc\site`, 7)
+	title(24, "map", "City map")
+	moves(24, "other", scratch+"def", 5)
+	moves(24, "one", "/a/one/site", 2)
+	moves(24, "two", "/a/two/site", 1)
+
+	w, err := Week(st, "2026-W48", time.Date(2026, 12, 2, 12, 0, 0, 0, time.Local))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		folder      string
+		chat        bool
+		moves, last int
+	}
+	var got []row
+	for _, p := range w.Projects {
+		if p.LastMoves == nil {
+			t.Fatalf("%s has no count for the week before", p.Folder)
+		}
+		got = append(got, row{p.Folder, p.Chat, p.Moves, *p.LastMoves})
+	}
+	want := []row{{"City map", true, 8, 0}, {"App", false, 6, 3}, {"Untitled chat", true, 5, 0}, {"one/site", false, 2, 0}, {"two/site", false, 1, 0}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("projects = %+v, want %+v", got, want)
+	}
+	if w.Projects[1].Sessions != 2 || w.Longest.Folder != "City map" {
+		t.Errorf("sessions %d, longest %+v", w.Projects[1].Sessions, w.Longest)
 	}
 }
 
@@ -241,7 +293,7 @@ func TestCards(t *testing.T) {
 	full := func() *Wrapped {
 		w := week(map[string]int{genreShell: 40, genreReading: 30})
 		w.Sites = Sites{Top: []Site{{Domain: "a.com"}, {Domain: "b.com"}}}
-		w.Projects = []Project{{Folder: "A", Conversations: []Conversation{{Title: "x"}, {Title: "y"}}}, {Folder: "B"}}
+		w.Projects = []Project{{Folder: "A"}, {Folder: "B", Conversations: []Conversation{{Title: "x"}, {Title: "y"}}}}
 		w.Languages = []Language{{Name: "Go", Files: 3}}
 		w.Behind = Behind{FilesWritten: 3}
 		w.commandTotal = 5
@@ -263,7 +315,7 @@ func TestCards(t *testing.T) {
 		"genres":        func(w *Wrapped) { w.Genres = w.Genres[:1] },
 		"sites":         func(w *Wrapped) { w.Sites.Top = w.Sites.Top[:1] },
 		"projects":      func(w *Wrapped) { w.Projects = w.Projects[:1] },
-		"conversations": func(w *Wrapped) { w.Projects[0].Conversations[1].Title = "" },
+		"conversations": func(w *Wrapped) { w.Projects[1].Conversations[1].Title = "" },
 		"languages":     func(w *Wrapped) { w.Behind.FilesWritten = 2; w.Behind.Screenshots = 1 },
 		"commands":      func(w *Wrapped) { w.commandTotal = 4 },
 		"tools":         func(w *Wrapped) { w.MCP = []MCP{} },
@@ -494,7 +546,7 @@ func TestWeekCountsMoves(t *testing.T) {
 	if w.PerPrompt != 10 {
 		t.Errorf("per prompt = %v", w.PerPrompt)
 	}
-	if w.VsLastWeek == nil || w.VsLastWeek.Moves != [2]int{10, 1} || w.VsLastWeek.CostUSD != nil {
+	if w.VsLastWeek == nil || w.VsLastWeek.Moves != [2]int{10, 1} || w.VsLastWeek.Prompts != [2]int{1, 0} || w.VsLastWeek.ActiveMS != [2]int64{9 * 60000, 0} || w.VsLastWeek.NightPct != [2]int{10, 0} || !reflect.DeepEqual(w.VsLastWeek.LastDays, []int{0, 1, 0, 0, 0, 0, 0}) || w.VsLastWeek.CostUSD != nil {
 		t.Errorf("vs last week = %+v", w.VsLastWeek)
 	}
 	if w.Personality.ID == "" || len(w.Cards) < 3 || w.Cards[0] != "cover" || w.Cards[len(w.Cards)-1] != "wrap" {
