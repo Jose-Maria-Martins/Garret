@@ -7,6 +7,10 @@
   See every site, file and command your coding agents touch on your computer. Then get their week back as a Wrapped.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
+</p>
+
 <p align="center"><img src="docs/hero.png" width="720" alt="Garret's Home page in dark mode: agent actions, cost, files written and failed actions over the last 7 days, the chats running now, and recent projects drawn as small graphs. Made-up data."></p>
 
 ## What you can see
