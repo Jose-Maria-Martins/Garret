@@ -289,70 +289,6 @@ func TestPersonalities(t *testing.T) {
 	pair("four sessions is no sprint", "builder", e)
 }
 
-func TestCards(t *testing.T) {
-	full := func() *Wrapped {
-		w := week(map[string]int{genreShell: 40, genreReading: 30})
-		w.Sites = Sites{Top: []Site{{Domain: "a.com"}, {Domain: "b.com"}}}
-		w.Projects = []Project{{Folder: "A"}, {Folder: "B", Conversations: []Conversation{{Title: "x"}, {Title: "y"}}}}
-		w.Languages = []Language{{Name: "Go", Files: 3}}
-		w.Behind = Behind{FilesWritten: 3}
-		w.commandTotal = 5
-		w.MCP = []MCP{{Name: "m", Calls: 1}}
-		w.Subagents = Subagents{Runs: 1, Types: []SubagentType{{Type: "x", Runs: 1}}}
-		w.Usage = &Usage{}
-		w.NightPct = 15
-		w.VsLastWeek = &Versus{Moves: [2]int{70, 20}}
-		w.Personality = Personality{ID: "builder"}
-		return w
-	}
-	all := []string{"cover", "moves", "genres", "sites", "projects", "conversations", "languages", "commands", "tools", "crew", "bill", "behind", "busiest", "night", "versus", "personality", "wrap"}
-	if got := cardsOf(full()); !reflect.DeepEqual(got, all) {
-		t.Fatalf("all cards = %v", got)
-	}
-
-	// Each threshold: change one thing and one card goes.
-	drop := map[string]func(*Wrapped){
-		"genres":        func(w *Wrapped) { w.Genres = w.Genres[:1] },
-		"sites":         func(w *Wrapped) { w.Sites.Top = w.Sites.Top[:1] },
-		"projects":      func(w *Wrapped) { w.Projects = w.Projects[:1] },
-		"conversations": func(w *Wrapped) { w.Projects[1].Conversations[1].Title = "" },
-		"languages":     func(w *Wrapped) { w.Behind.FilesWritten = 2; w.Behind.Screenshots = 1 },
-		"commands":      func(w *Wrapped) { w.commandTotal = 4 },
-		"tools":         func(w *Wrapped) { w.MCP = []MCP{} },
-		"crew":          func(w *Wrapped) { w.Subagents.Runs = 0 },
-		"bill":          func(w *Wrapped) { w.Usage = nil },
-		"behind":        func(w *Wrapped) { w.Behind = Behind{} },
-		"busiest":       func(w *Wrapped) { w.Genres = w.Genres[:1]; w.Moves = 19 },
-		"night":         func(w *Wrapped) { w.NightPct = 14 },
-		"versus":        func(w *Wrapped) { w.VsLastWeek.Moves[1] = 19 },
-	}
-	for card, f := range drop {
-		w := full()
-		f(w)
-		for _, id := range cardsOf(w) {
-			if id == card {
-				t.Errorf("%s stays when its threshold is missed", card)
-			}
-		}
-	}
-	// A skill alone is enough for tools; the night personality hides the night card.
-	w := full()
-	w.MCP, w.Skills = []MCP{}, []Skill{{Name: "s", Uses: 1}}
-	w.Personality.ID = "night"
-	got := cardsOf(w)
-	has := func(id string) bool {
-		for _, g := range got {
-			if g == id {
-				return true
-			}
-		}
-		return false
-	}
-	if !has("tools") || has("night") {
-		t.Errorf("skill-only tools / night personality: %v", got)
-	}
-}
-
 func TestWeekStart(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -442,7 +378,7 @@ func TestEmptyWeek(t *testing.T) {
 	if w.Week != "2026-W48" || w.From != "2026-11-23" || w.To != "2026-11-29" || w.Partial {
 		t.Errorf("week header: %+v", w)
 	}
-	if !reflect.DeepEqual(w.Cards, []string{"cover", "personality", "wrap"}) {
+	if !reflect.DeepEqual(w.Cards, []string{"cover", "ending"}) {
 		t.Errorf("cards = %v", w.Cards)
 	}
 	if w.Personality.ID != "builder" || w.Moves != 0 || w.Usage != nil || w.VsLastWeek != nil {
@@ -514,8 +450,8 @@ func TestWeekCountsMoves(t *testing.T) {
 	if len(w.MCP) != 1 || w.MCP[0].Name != "gh" {
 		t.Errorf("mcp = %+v", w.MCP)
 	}
-	if !reflect.DeepEqual(w.Commands, []Command{{"git", 1}, {"go", 1}, {"ls", 1}}) || w.commandTotal != 3 {
-		t.Errorf("commands = %+v (%d)", w.Commands, w.commandTotal)
+	if !reflect.DeepEqual(w.Commands, []Command{{"git", 1}, {"go", 1}, {"ls", 1}}) {
+		t.Errorf("commands = %+v", w.Commands)
 	}
 	if w.Behind.FilesWritten != 1 || w.Behind.Failed != 1 {
 		t.Errorf("behind = %+v", w.Behind)
@@ -549,7 +485,7 @@ func TestWeekCountsMoves(t *testing.T) {
 	if w.VsLastWeek == nil || w.VsLastWeek.Moves != [2]int{10, 1} || w.VsLastWeek.Prompts != [2]int{1, 0} || w.VsLastWeek.ActiveMS != [2]int64{9 * 60000, 0} || w.VsLastWeek.NightPct != [2]int{10, 0} || !reflect.DeepEqual(w.VsLastWeek.LastDays, []int{0, 1, 0, 0, 0, 0, 0}) || w.VsLastWeek.CostUSD != nil {
 		t.Errorf("vs last week = %+v", w.VsLastWeek)
 	}
-	if w.Personality.ID == "" || len(w.Cards) < 3 || w.Cards[0] != "cover" || w.Cards[len(w.Cards)-1] != "wrap" {
+	if w.Personality.ID == "" || len(w.Cards) < 3 || w.Cards[0] != "cover" || w.Cards[len(w.Cards)-1] != "ending" {
 		t.Errorf("personality %+v cards %v", w.Personality, w.Cards)
 	}
 }

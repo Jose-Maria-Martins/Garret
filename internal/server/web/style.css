@@ -427,61 +427,12 @@ body.wr-open { overflow: hidden; }
 @media (min-width: 601px) { .wr-stage { border-radius: 14px; } }
 
 .wr-card { position: absolute; inset: 0; }
-.wr-glow { position: absolute; inset: 0; background: radial-gradient(circle at 85% 12%, rgba(127, 155, 255, 0.4), transparent 55%); }
-.wr-body { position: absolute; top: calc(11 * var(--u)); bottom: calc(9 * var(--u)); left: calc(6.5 * var(--u)); right: calc(6.5 * var(--u)); display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.wr-k { font-family: "Geist Mono", ui-monospace, monospace; font-weight: 500; text-transform: uppercase; letter-spacing: 0.12em; font-size: calc(2.2 * var(--u)); line-height: 1.3; margin-bottom: calc(1.8 * var(--u)); }
-.wr-big { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: calc(var(--s) * var(--u)); line-height: 0.9; margin-bottom: calc(1.2 * var(--u)); }
-.wr-big.wr-mono { font-family: "Geist Mono", ui-monospace, monospace; }
-.wr-line { display: block; }
-.wr-w { display: inline-block; white-space: pre; }
-.wr-text { font-size: calc(var(--s, 3) * var(--u)); line-height: 1.35; margin: calc(0.6 * var(--u)) 0 calc(0.8 * var(--u)); }
-.wr-text.wr-serifx { font-family: "Instrument Serif", Georgia, serif; }
-.wr-note { font-size: calc(2.2 * var(--u)); line-height: 1.35; margin-top: calc(2.2 * var(--u)); }
+.wr-svg { display: block; width: 100%; height: 100%; font-feature-settings: normal; }
 
-.wr-rows { font-size: calc(var(--s) * var(--u)); }
-.wr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(1.5 * var(--u)); align-items: baseline; margin-bottom: calc(1.3 * var(--u)); }
-.wr-row.wr-m { grid-template-columns: minmax(0, 1fr) minmax(0, 30%) auto; }
-.wr-rl { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wr-rm { font-size: 0.85em; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wr-rr { text-align: right; white-space: nowrap; }
-.wr-track { grid-column: 1 / -1; position: relative; height: calc(0.7 * var(--u)); margin-top: calc(0.3 * var(--u)); border-radius: calc(0.35 * var(--u)); overflow: hidden; }
-.wr-track::before { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0.2; }
-.wr-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: currentColor; opacity: 0.95; border-radius: inherit; transition: width 700ms cubic-bezier(0.33, 1, 0.68, 1) 200ms; }
-.wr-go .wr-fill { width: var(--p); }
-
-.wr-hbars { display: flex; align-items: flex-end; gap: calc(0.5 * var(--u)); height: calc(14 * var(--u)); }
-.wr-hb { flex: 1; height: var(--h); background: currentColor; opacity: 0.35; border-radius: calc(0.3 * var(--u)); transform: scaleY(0); transform-origin: bottom; transition: transform 700ms cubic-bezier(0.33, 1, 0.68, 1) 200ms; }
-.wr-hb.hi { opacity: 1; }
-.wr-go .wr-hb { transform: none; }
-.wr-week { margin: calc(1.5 * var(--u)) 0 calc(2.4 * var(--u)); }
-.wr-wbars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: calc(1.4 * var(--u)); }
-.wr-wcol { position: relative; height: calc(13 * var(--u)); }
-.wr-wb { position: absolute; inset: auto 0 0; height: var(--h); background: currentColor; border-radius: calc(0.4 * var(--u)); }
-.wr-wb.was { opacity: 0.28; } .wr-wb.is { inset-inline: 25%; transform: scaleY(0); transform-origin: bottom; transition: transform 700ms cubic-bezier(0.33, 1, 0.68, 1) var(--d); }
-.wr-go .wr-wb.is { transform: none; }
-.wr-wd > span { display: block; text-align: center; font: 400 calc(1.8 * var(--u)) "Geist Mono", ui-monospace, monospace; opacity: 0.7; margin-top: calc(0.9 * var(--u)); }
-.wr-wkey { display: flex; gap: calc(3.2 * var(--u)); font-size: calc(2.2 * var(--u)); margin-top: calc(1.4 * var(--u)); } .wr-wkey span { display: flex; align-items: center; gap: calc(0.9 * var(--u)); opacity: 0.8; }
-.wr-wkey i { width: calc(0.9 * var(--u)); height: calc(1.5 * var(--u)); background: currentColor; border-radius: calc(0.2 * var(--u)); } .wr-wkey i.was { width: calc(1.8 * var(--u)); opacity: 0.35; }
-.wr-hticks { display: grid; grid-template-columns: repeat(24, 1fr); gap: calc(0.5 * var(--u)); margin-top: calc(0.9 * var(--u)); font-family: "Geist Mono", ui-monospace, monospace; font-size: calc(1.8 * var(--u)); opacity: 0.7; }
-.wr-hticks span { text-align: center; white-space: nowrap; overflow: visible; }
-
-.wr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(2.8 * var(--u)) calc(2 * var(--u)); }
-.wr-cn { font-family: "Instrument Serif", Georgia, serif; font-size: calc(9 * var(--u)); line-height: 0.9; }
-.wr-cl { font-size: calc(2.6 * var(--u)); line-height: 1.3; opacity: 0.8; margin-top: calc(0.8 * var(--u)); }
-.wr-cols { display: grid; grid-template-columns: 1fr 1fr; gap: calc(3 * var(--u)); margin-top: calc(0.8 * var(--u)); }
-.wr-col { min-width: 0; }
-.wr-col:only-child { grid-column: 1 / -1; }
-.wr-ct { font-family: "Geist Mono", ui-monospace, monospace; font-weight: 500; text-transform: uppercase; letter-spacing: 0.12em; font-size: calc(1.8 * var(--u)); opacity: 0.7; margin-bottom: calc(1.4 * var(--u)); }
-.wr-crow { display: flex; justify-content: space-between; gap: var(--u); font-size: calc(2.8 * var(--u)); line-height: 1.5; }
-.wr-crow .wr-rr { opacity: 0.8; }
-
-.wr-foot { position: absolute; left: calc(6.5 * var(--u)); bottom: calc(3.4 * var(--u)); display: flex; align-items: center; gap: calc(0.9 * var(--u)); font-size: calc(1.9 * var(--u)); font-weight: 500; opacity: 0.8; }
-.wr-foot img { width: calc(2.25 * var(--u)); height: calc(2.25 * var(--u)); }
-
-.wr-rise, .wr-w { opacity: 0; transform: translateY(calc(1.5 * var(--u))); transition: opacity 500ms ease-out var(--d, 0ms), transform 500ms cubic-bezier(0.33, 1, 0.68, 1) var(--d, 0ms); }
-.wr-go .wr-rise, .wr-go .wr-w { opacity: 1; transform: none; }
-.wr-go .wr-text { opacity: var(--o, 0.9); }
-.wr-go .wr-note { opacity: 0.7; }
+/* the card builds up: the headline's words rise, then the art appears in reading order */
+.wr-rise { opacity: 0; transform: translateY(6px); transition: opacity 500ms ease-out var(--d, 0ms), transform 500ms cubic-bezier(0.33, 1, 0.68, 1) var(--d, 0ms); }
+.wr-a { opacity: 0; transition: opacity 250ms ease-out var(--d, 0ms); }
+.wr-go .wr-rise, .wr-go .wr-a { opacity: 1; transform: none; }
 
 .wr-top { position: absolute; top: 0; left: 0; right: 0; z-index: 2; padding: calc(1.4 * var(--u)) calc(2 * var(--u)) 0; }
 .wr-prog { display: flex; gap: calc(0.5 * var(--u)); }
@@ -501,16 +452,16 @@ body.wr-open { overflow: hidden; }
 .wr-mi.sel::after { content: " \2713"; }
 
 .wr-toast { position: absolute; z-index: 3; left: 50%; bottom: calc(12 * var(--u)); transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.82); color: #fff; font-size: 13px; white-space: nowrap; }
-.wr-toast[hidden], .wr-recbox[hidden] { display: none; }
+.wr-toast[hidden] { display: none; }
 
-.wr-actions { display: flex; flex-wrap: wrap; gap: calc(1.2 * var(--u)); margin-top: calc(3 * var(--u)); cursor: default; }
-.wr-pill { font: 500 calc(2.2 * var(--u)) Geist, system-ui, sans-serif; padding: calc(1.1 * var(--u)) calc(2.4 * var(--u)); border: 1.5px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+/* the last card's buttons, between the art and the footer, in the scene's units */
+.wr-actions { position: absolute; left: calc(var(--x) + 36 * var(--k)); top: calc(var(--y) + 565 * var(--k)); width: calc(288 * var(--k)); display: flex; flex-wrap: wrap; align-items: center; gap: calc(6 * var(--k)); cursor: default; }
+.wr-pill { font: 500 calc(11 * var(--k)) Geist, system-ui, sans-serif; padding: calc(5 * var(--k)) calc(10 * var(--k)); border: 1.5px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
 .wr-pill:hover { background: rgba(127, 127, 127, 0.25); }
-.wr-pill:disabled { opacity: 0.5; cursor: default; }
 .wr-ghost { border-style: dashed; }
-.wr-tip { flex-basis: 100%; font-size: calc(1.9 * var(--u)); line-height: 1.35; opacity: 0.7; }
-.wr-recbox { flex-basis: 100%; display: flex; align-items: center; gap: calc(1.5 * var(--u)); font-size: calc(2.2 * var(--u)); }
+.wr-pill[hidden], .wr-recmsg[hidden] { display: none; }
+.wr-recmsg { flex: 1 1 0; font-size: calc(11 * var(--k)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .wr-rise, .wr-w, .wr-fill, .wr-hb, .wr-wb.is { transition: none; }
+  .wr-rise, .wr-a { transition: none; }
 }

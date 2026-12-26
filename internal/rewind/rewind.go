@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jose-Maria-Martins/Garret/internal/record"
 	"github.com/Jose-Maria-Martins/Garret/internal/store"
 	"github.com/Jose-Maria-Martins/Garret/internal/summary"
 )
@@ -52,8 +51,11 @@ type Wrapped struct {
 	Personality Personality `json:"personality"`
 	Cards       []string    `json:"cards"`
 
+	Facts   *Facts    `json:"facts"`
+	Before  *Wrapped  `json:"before"`  // the week before, nil unless it is a full one
+	Earlier []Earlier `json:"earlier"` // every full week before, oldest first
+
 	activeSessions int            // sessions that made at least one move
-	commandTotal   int            // shell command words counted, before the top 5 cut
 	projects       map[string]int // moves per project folder, before the top 6 cut
 }
 
@@ -100,6 +102,7 @@ type Project struct {
 	Sessions      int            `json:"sessions"`
 	ActiveMS      int64          `json:"active_ms"`
 	Conversations []Conversation `json:"conversations"`
+	History       []int          `json:"history"` // moves in each full week before, then this one
 
 	path, key string
 }
@@ -202,6 +205,32 @@ func Week(st *store.Store, week string, now time.Time) (*Wrapped, error) {
 		}
 	}
 	next := mon.AddDate(0, 0, 7)
+	first, err := st.FirstEvent()
+	if err != nil {
+		return nil, err
+	}
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	r, err := newReader(st, now)
+	if err != nil {
+		return nil, err
+	}
+	w, err := r.story(mon, first)
+	if err != nil {
+		return nil, err
+	}
+	if !first.IsZero() && first.Before(mon) {
+		w.Prev = weekName(mon.AddDate(0, 0, -7))
+	}
+	if !now.Before(next) {
+		w.Next = weekName(next)
+	}
+	return w, nil
+}
+
+// load reads one week from the database: everything that depends on that week alone.
+func load(st *store.Store, mon time.Time, folders map[string]string) (*Wrapped, error) {
+	next := mon.AddDate(0, 0, 7)
 	sum, err := summary.RangeLite(st, mon, next.AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
@@ -210,29 +239,18 @@ func Week(st *store.Store, week string, now time.Time) (*Wrapped, error) {
 	if err != nil {
 		return nil, err
 	}
-	folders, err := record.Folders(st)
+	agents, err := st.AgentIDsBetween(mon, next)
+	if err != nil {
+		return nil, err
+	}
+	costs, err := st.RequestCostsBetween(mon, next)
 	if err != nil {
 		return nil, err
 	}
 	w := build(sum, pc, mon, folders)
 	w.Week = weekName(mon)
-	w.Partial = now.Before(next)
-	if first, err := st.FirstEvent(); err != nil {
-		return nil, err
-	} else if !first.IsZero() && first.Before(mon) {
-		w.Prev = weekName(mon.AddDate(0, 0, -7))
-	}
-	if !now.Before(next) {
-		w.Next = weekName(next)
-	}
-
-	prevSum, err := summary.RangeLite(st, mon.AddDate(0, 0, -7), mon.AddDate(0, 0, -1))
-	if err != nil {
-		return nil, err
-	}
-	w.VsLastWeek = versus(w, prevSum, mon.AddDate(0, 0, -7), folders)
 	w.Personality = personalityOf(w)
-	w.Cards = cardsOf(w)
+	w.Facts = factsOf(w, sum, agents, costs, mon)
 	return w, nil
 }
 
@@ -293,8 +311,8 @@ func coworkSet(sum summary.DaySummary) map[string]bool {
 	return m
 }
 
-// build derives every number of the week from the summary, the payload counts and the
-// project folder of each session. Personality and cards are left to the caller.
+// build derives the numbers of the week from the summary, the payload counts and the
+// project folder of each session. Personality, facts and cards are left to the caller.
 func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time, folders map[string]string) *Wrapped {
 	w := &Wrapped{
 		From: mon.Format("2006-01-02"), To: mon.AddDate(0, 0, 6).Format("2006-01-02"),
@@ -359,7 +377,6 @@ func build(sum summary.DaySummary, pc store.PayloadCounts, mon time.Time, folder
 			case "shell":
 				for _, c := range commandWords(e.Target) {
 					cmds[c]++
-					w.commandTotal++
 				}
 			case "file_write":
 				if e.Phase == "after" && e.Target != "" {
@@ -565,24 +582,23 @@ func usageOf(u *summary.Usage) *Usage {
 
 // versus compares the week with the one before, and fills in LastMoves of its projects.
 // It is nil when last week had no moves.
-func versus(w *Wrapped, last summary.DaySummary, lastMon time.Time, folders map[string]string) *Versus {
-	lw := build(last, store.PayloadCounts{}, lastMon, folders)
-	if lw.Moves == 0 {
+func versus(w, last *Wrapped) *Versus {
+	if last.Moves == 0 {
 		return nil
 	}
 	for i := range w.Projects {
-		n := lw.projects[w.Projects[i].key]
+		n := last.projects[w.Projects[i].key]
 		w.Projects[i].LastMoves = &n
 	}
 	v := &Versus{
-		Sessions: [2]int{w.Sessions, lw.Sessions}, Prompts: [2]int{w.Prompts, lw.Prompts}, Moves: [2]int{w.Moves, lw.Moves},
-		ActiveMS: [2]int64{w.ActiveMS, lw.ActiveMS}, NightPct: [2]int{w.NightPct, lw.NightPct},
+		Sessions: [2]int{w.Sessions, last.Sessions}, Prompts: [2]int{w.Prompts, last.Prompts}, Moves: [2]int{w.Moves, last.Moves},
+		ActiveMS: [2]int64{w.ActiveMS, last.ActiveMS}, NightPct: [2]int{w.NightPct, last.NightPct},
 	}
-	for _, d := range lw.Days {
+	for _, d := range last.Days {
 		v.LastDays = append(v.LastDays, d.Moves)
 	}
-	if w.Usage != nil && lw.Usage != nil {
-		v.CostUSD = &[2]float64{w.Usage.CostUSD, lw.Usage.CostUSD}
+	if w.Usage != nil && last.Usage != nil {
+		v.CostUSD = &[2]float64{w.Usage.CostUSD, last.Usage.CostUSD}
 	}
 	return v
 }
