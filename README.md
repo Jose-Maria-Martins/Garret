@@ -20,9 +20,16 @@
 - **Worth a look.** Actions you may want to check, such as deleted files, forced pushes and package installs, found by 13 named rules. Garret only points them out.
 - **Tools.** The MCP servers, skills and plugins you have installed, and which ones your agents never used.
 - **Models.** Tokens and cost per model and per chat.
-- **Wrapped.** Every week, your agents' week as a story, like Spotify Wrapped. Press Play your week on Home.
 
 Ctrl K searches everything: projects, chats, folders, tools and sites.
+
+## Your agents' week, wrapped
+
+<p align="center"><img src="docs/wrapped.gif" width="300" alt="Seven cards of a weekly story: the cover with one mark for each action, the longest run from one message, a project that came back, four helpers at once, a new model, the week before compared with this one, and the closing card. Made-up data."></p>
+
+Every Monday, Garret turns the week before into a story, like Spotify Wrapped. Each week picks its own cards, and most of them compare with the week before.
+
+Play it from Home, save any card as a picture, or save the whole story as a short video. Project names and chat titles stay hidden in what you save, unless you choose to show them.
 
 ## Get started
 
