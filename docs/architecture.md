@@ -89,7 +89,7 @@ The tiers it reports are a plan, not behaviour yet: full payloads for a time, th
 
 ## Dashboard and summary
 
-`GET /` serves the embedded page (plain HTML, CSS, JS; no build step). The endpoints are registered in `internal/server`:
+`GET /` serves the embedded page (plain HTML, CSS, JS; no build step). Every page with a period picker shares one period, which lives in the page (`web/charts.js`); changing it asks the recorder for nothing. The endpoints are registered in `internal/server`:
 
 - `GET /api/app?days=N` (1 to 400, default 90) returns everything the pages show, built by `internal/record`. Times are epoch milliseconds and lists are never null. A bad `days` gets 400. A `UserPromptSubmit` is stored as kind `prompt`, with any `<system-reminder>` block removed, when the user typed it, and as `app_message` (target: the tag) when the app sent it; each message in `asks` says who sent it in `by`, and its `text` is empty unless that is `you`. Each message the user typed is one ask, also when typed during a running turn, whose prompt id it shares; a step or request belongs to the latest of the user's asks with its prompt id that is not after it. Each find in `found` lists in `hits`, step by step, the shell commands that matched.
 - `POST /looks/{id}?fine=1` marks a find as fine, `?fine=0` puts it back; it answers 204. It needs an `Origin` header equal to the page's own address (else 403), a known rule name and an id of at most 200 characters (else 400).

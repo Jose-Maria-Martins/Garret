@@ -28,6 +28,8 @@
   --sans: "Geist", system-ui, "Segoe UI", sans-serif;
   --mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
 }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--field); color: var(--ink); font: 400 13px/1.5 var(--sans); overflow: hidden; }
@@ -224,7 +226,9 @@ td.wide button { display: block; max-width: 100%; font-weight: 500; }
 .cell h3 { font-size: 12px; font-weight: 500; color: var(--ink-2); }
 .cell .big b { font-size: 20px; }
 .plot { position: relative; margin-top: 10px; }
-.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot { user-select: none; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; }
+.plot svg.drag { cursor: crosshair; }
 .plot .gl { stroke: var(--line); stroke-width: 1; }
 .plot .ln { fill: none; stroke: var(--agent); stroke-width: 1.75; stroke-linejoin: round; }
 .plot .ar { fill: var(--agent); fill-opacity: .13; }
@@ -320,9 +324,23 @@ tr.still { cursor: default; } td.wide { min-width: 150px; }
 .seg .icb { display: grid; place-items: center; padding: 3px 7px; } .seg .icb:disabled { opacity: .35; cursor: default; }
 .lanes { position: relative; } .lanes svg { display: block; touch-action: pan-y; cursor: crosshair; } .lanes text { font: 400 11px var(--sans); fill: var(--ink-3); font-variant-numeric: tabular-nums; } .lanes .gl { stroke: var(--line); } .lane { fill: var(--field); } .lname { position: absolute; left: 0; font-weight: 500; line-height: 1.25; } .lname:hover .blk:first-child { text-decoration: underline; text-underline-offset: 3px; }
 .tk.k-r { fill: var(--read); } .tk.k-w { fill: var(--write); } .tk.k-shell { fill: var(--shell); } .tk.k-web { fill: var(--web); } .tk.k-mcp { fill: var(--mcp); } .tk.bad { stroke: var(--bad); stroke-width: 2; } .band { fill: var(--accent); fill-opacity: .14; } .tickbad { width: 4px; height: 12px; background: var(--bad); }
+/* the period control and its menu */
+.picker .pk { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.picker .pkd { color: var(--ink-3); } .seg.picker .pk .ic { width: 14px; height: 14px; transform: none; }
+.pickm { position: fixed; inset: auto; margin: 0; padding: 10px; gap: 12px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; border: 1px solid var(--line-2); border-radius: 10px; background: var(--raise); color: var(--ink); }
+.pickm:popover-open { display: flex; }
+.presets { display: grid; align-content: start; gap: 2px; padding-right: 10px; border-right: 1px solid var(--line); }
+.presets button { padding: 4px 10px; border-radius: 6px; color: var(--ink-2); white-space: nowrap; } .presets button:hover { background: var(--hover); color: var(--ink); } .presets button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.cal { width: 224px; } .calh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; } .calh b { font-weight: 500; } .calh .iconbtn:disabled { opacity: .35; cursor: default; background: none; }
+.cal7 { display: grid; grid-template-columns: repeat(7, 32px); row-gap: 2px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; } .cal7 i { font-style: normal; font-size: 11px; color: var(--ink-3); }
+.cal7 button { height: 28px; text-align: center; border-radius: 6px; } .cal7 button:hover { background: var(--hover); } .cal7 button.mid { background: var(--hover); border-radius: 0; } .cal7 button.end { background: var(--accent); color: var(--on-accent); } .cal7 button:disabled { opacity: .4; cursor: default; background: none; }
+.calsay { margin-top: 8px; font-size: 12px; color: var(--ink-3); }
+@media (max-width: 760px) { .seg.picker button { padding-inline: 6px; } .picker .pk { gap: 5px; } .pickm { flex-direction: column; align-items: center; } .presets { align-self: stretch; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--line); } }
 /* wrapped keeps its own colours */
 .slide { display: flex; flex-direction: column; min-height: min(560px, 70vh); background: #1D36D6; color: #fff; border-radius: 12px; padding: 18px 26px 24px; } .slide small { color: #D5DBFF; font-size: 13px; margin-top: 16px; } .slide strong { font: 400 clamp(38px, 6cqw, 76px)/1.02 "Instrument Serif", Georgia, serif; color: #D6F85C; margin: auto 0 14px; max-width: 14ch; text-wrap: balance; } .slide .sub1 { font-size: 17px; margin-bottom: auto; } .slide .nx { align-self: flex-start; background: #D6F85C; color: #10200A; border-radius: 7px; padding: 6px 14px; font-weight: 500; } .prog { display: flex; gap: 5px; } .prog i { flex: 1; height: 3px; border-radius: 2px; background: rgb(255 255 255 / .3); } .prog i.on { background: #fff; }
 .pres { width: 100%; border-top: 1px solid var(--line); padding: 9px 16px; display: flex; gap: 9px; align-items: center; color: var(--ink-2); white-space: nowrap; } .pres:hover { color: var(--ink); } .pres i { margin-left: auto; width: 26px; height: 15px; border-radius: 8px; background: var(--line-2); position: relative; } .pres i::after { content: ""; position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--raise); top: 2px; left: 2px; transition: transform .15s; } .pres[aria-pressed=true] i { background: var(--accent); } .pres[aria-pressed=true] i::after { transform: translateX(11px); } .slim .pres { justify-content: center; } .slim .pres span, .slim .pres i { display: none; } .slim .pres[aria-pressed=true] { color: var(--accent); background: var(--hover); }
+.theme { display: flex; gap: 9px; align-items: center; padding: 3px 14px 9px 16px; color: var(--ink-2); } .theme .seg { margin-left: auto; } .theme .seg .ic { width: 14px; height: 14px; }
+.slim .theme { justify-content: center; padding-inline: 0; } .slim .theme > .ic, .slim .theme > span, .slim .theme button[aria-pressed=false] { display: none; } .slim .theme .seg { margin: 0; } .slim .theme button { border: 0; }
 .ph { flex-wrap: wrap; } .ph .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .ph .seg button { white-space: nowrap; }
 @media (min-width: 761px) and (max-width: 1500px) { .haspanel .nar { display: none; } }
 @container (max-width: 940px) { .nar { display: none; } }

@@ -1,12 +1,13 @@
 "use strict";
 /* ---------- graph: nodes, links and forces ---------- */
 const TOP_FOLDERS = 12;
-let range = 9e9, DATA = 1, clusters = [], sel = null, hover = null, dim = 0;
+let DATA = 1, clusters = [], sel = null, hover = null, dim = 0;
 const old = new Map(); // positions survive a rebuild
-function build(p) {
-  const c = p.cl || (p.cl = { p, x: 0, y: 0, tx: 0, ty: 0, open: false });
+// all: a cluster of the whole project, apart from the graph's, which holds what the period does.
+function build(p, all) {
+  const fresh = { p, x: 0, y: 0, tx: 0, ty: 0, open: false }, c = all ? fresh : p.cl || (p.cl = fresh);
   for (const n of c.nodes || []) old.set(n.id, [n.x, n.y]);
-  const chats = p.chats.filter((x) => x.ago <= range), subs = p.subs.filter((s) => s.ago <= range && chats.includes(s.chat)), alive = new Set([...chats, ...subs]);
+  const chats = all ? p.chats : p.chats.filter(activeIn), subs = p.subs.filter((s) => (all || activeIn(s)) && chats.includes(s.chat)), alive = new Set([...chats, ...subs]);
   const fs = p.folders.filter((f) => [...f.agents.keys()].some((a) => alive.has(a)));
   const shown = c.open || fs.length <= TOP_FOLDERS + 2 ? fs : fs.slice(0, TOP_FOLDERS), R = rng(p.name.length * 31 + p.calls);
   const nodes = [], links = [], by = new Map(), big = c.big = .5 + Math.log10(p.calls + 1) * .28;
@@ -73,7 +74,7 @@ function pack(now) {
 }
 function rebuildAll(first) {
   const had = sel && sel.o; sel = hover = null; files = null;
-  clusters = PROJ.map(build).filter((c) => !c.empty);
+  clusters = PROJ.map((p) => build(p)).filter((c) => !c.empty);
   for (const c of clusters) { for (let i = 0; i < 260; i++) step(c); c.alpha = 0; measure(c); }
   pack(true); $("gempty").hidden = clusters.length > 0; notDrawn();
   intro = first && !reduced ? performance.now() : 0;
@@ -81,15 +82,18 @@ function rebuildAll(first) {
   fitAll(true); kick();
 }
 function notDrawn() {
-  const helpers = PROJ.reduce((n, p) => n + p.chats.filter((c) => c.ago <= range).reduce((m, c) => m + c.helpers, 0), 0);
+  const helpers = PROJ.reduce((n, p) => n + p.chats.filter(activeIn).reduce((m, c) => m + c.helpers, 0), 0);
   $("left").textContent = helpers ? `Not drawn: ${plural(helpers, "background helper")} with no actions of their own.` : "";
-  $("gempty").textContent = PROJ.length ? "No agent worked in this period. Pick a longer one." : "Nothing recorded yet. Run a Claude Code session and it appears here.";
+  $("gempty").textContent = PROJ.length ? "No agent worked in this period. Pick another period." : "Nothing recorded yet. Run a Claude Code session and it appears here.";
+  // The control shows dates, so it is drawn again with the graph. Its width can change, and names keep clear of it.
+  const box = $("gpick"), had = box.contains(document.activeElement) && document.activeElement.dataset.k;
+  box.replaceChildren(periodPick()); size(); if (had) { const n = box.querySelector(`[data-k="${had}"]`); if (n) n.focus({ preventScroll: true }); }
 }
 // New data while the graph is on screen: the same dots stay where they are and the camera does not move.
 function refreshGraph() {
   const was = new Map(clusters.map((c) => [c.p.key, c]));
   for (const p of PROJ) { const o = was.get(p.key); if (o) p.cl = { p, x: o.x, y: o.y, tx: o.tx, ty: o.ty, open: o.open, nodes: o.nodes }; }
-  sel = hover = null; files = null; clusters = PROJ.map(build).filter((c) => !c.empty);
+  sel = hover = null; files = null; clusters = PROJ.map((p) => build(p)).filter((c) => !c.empty);
   for (const c of clusters) { if (was.has(c.p.key)) { for (let i = 0; i < 30; i++) step(c); c.alpha = .06; } else { for (let i = 0; i < 260; i++) step(c); c.alpha = 0; } measure(c); }
   pack(false); $("gempty").hidden = clusters.length > 0; notDrawn(); kick();
 }

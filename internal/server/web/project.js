@@ -43,14 +43,15 @@ function projectPage(p) {
     brief("Cost", pCut === "chat" ? chats1.slice(0, 6).map(([c, v]) => ["", c.name, v, () => { closePanel(); show(c); }, money(v), "one"]) : money1.map(([m, v]) => ["", FAM[m], v, null, money(v), "m-" + m]), ["the Models page", () => location.hash = "models"], pickSeg("Cost by", [["model", "Model"], ["chat", "Chat"]], pCut, (v) => { pCut = v; })),
     brief("Sites", p.sites.slice(0, 4).map(([x, n]) => ["web", x, n]), ["all sites", opens("Sites")]));
   lower.append(pane("Recent sessions", [tb], { cls: "flush", note: p.chats.length > 8 ? "8 of " + p.chats.length : "", to: ["all sessions", opens("Sessions")] }), right);
-  g.append(back, strip, meta, pane("Activity", [nums], { cls: "flush", side: spanSeg(), mt: true }), pane("What went in and what it touched", [flow], { cls: "flush", note: "Since " + FIRSTDAY, side: map, mt: true }), lower); box.replaceChildren(g); box.scrollTop = 0;
+  g.append(back, strip, meta, pane("Activity", [nums], { cls: "flush", side: periodPick(), mt: true }), pane("What went in and what it touched", [flow], { cls: "flush", note: "Since " + FIRSTDAY, side: map, mt: true }), lower); box.replaceChildren(g); box.scrollTop = 0;
   if (projectPage.ro) projectPage.ro.disconnect(); (projectPage.ro = new ResizeObserver(wire)).observe(flow); wire();
 }
 const byTime = (p) => p.chats.slice().sort((a, b) => a.ago - b.ago);
 // The project's own cluster, small and without names, in the middle of the flow.
 function mini(cc, p, plain) {
   const b = cc.getBoundingClientRect(), d = devicePixelRatio || 1, s = b.width; if (!s) return; cc.width = cc.height = s * d; const g = cc.getContext("2d"); g.scale(d, d);
-  const c = p.cl && p.cl.nodes ? p.cl : build(p); if (!c.box || c.alpha === 1) { for (let i = 0; i < 260; i++) step(c); c.alpha = 0; measure(c); }
+  // A build of its own: the graph's cluster holds only the period, this picture shows the whole project.
+  let c = p.mini; if (!c) { c = p.mini = build(p, true); for (let i = 0; i < 260; i++) step(c); c.alpha = 0; }
   const xs = c.nodes.map((n) => n.x), ys = c.nodes.map((n) => n.y), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, k = Math.min(1.6, (s / 2 - (plain ? 8 : 26)) / Math.max(1, ...c.nodes.map((n) => Math.hypot(n.x - mx, n.y - my)))), at = (n) => [s / 2 + (n.x - mx) * k, s / 2 + (n.y - my) * k];
   if (!plain) { g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 1, 0, 7); g.fillStyle = col.raise; g.fill(); g.strokeStyle = col.branch; g.lineWidth = 1.5; g.stroke(); }
   drawLinks(g, c, at, k, () => ({ a: 1 }), 0); for (const n of c.nodes) { const [x, y] = at(n); dot(g, n, x, y, Math.max(2, n.r * Math.pow(k, .85)), 0); }

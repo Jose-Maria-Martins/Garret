@@ -19,8 +19,8 @@ function cut(rs, key, label, f, fmt, open, note) {
 }
 const chatPanel = (c, b) => { closePanel(); show(c); opener = b; };
 function modelsPage() {
-  const g = el("div", "page"), head = el("div", "top"), all = PROJ.flatMap((p) => p.req), s = slots(), rs = all.filter((r) => r.x >= s.from), prev = span ? all.filter((r) => r.x < s.from && r.x >= s.from - span) : [];
-  head.append(el("h1", "", "Models"), spanSeg()); g.append(head); $("models").replaceChildren(g); if (!rs.length) return g.append(el("p", "foot", "No model was used in this period. Pick a longer one."));
+  const g = el("div", "page"), head = el("div", "top"), all = PROJ.flatMap((p) => p.req), s = slots(), { shift } = period(), rs = all.filter((r) => r.x >= s.from && r.x < s.to), prev = s.from >= shift ? all.filter((r) => r.x >= s.from - shift && r.x < s.to - shift) : [];
+  head.append(el("h1", "", "Models"), periodPick()); g.append(head); $("models").replaceChildren(g); if (!rs.length) return g.append(el("p", "foot", "No model was used in this period. Pick another period."));
   const cells = el("div", "cells five"), n = add(rs, (r) => r.n), cost = add(rs, (r) => r.cost), per = perSlot(rs, (r) => r.n), ins = perSlot(rs, (r) => r.fresh + r.save + r.cache);
   const cell = (name, big, note, v, fmt) => { const c = el("div", "cell"); c.append(el("h3", "", name), bigNum(big, note), area(v, fmt, fmt, name + " over time", 44, true)); cells.append(c); };
   cell("Cost at API prices", money(cost), change(cost, add(prev, (r) => r.cost)), perSlot(rs, (r) => r.cost), money);
@@ -38,7 +38,8 @@ function modelsPage() {
 }
 function modelPanel(m, l) {
   const q = add(l, (r) => r.n), c = add(l, (r) => r.cost);
-  openPanel(FAM[m], [{ 24: "Last 24 hours", 168: "Last 7 days", 0: "Since " + FIRSTDAY }[span], "Effort: " + (groupBy(l.filter((r) => r.effort), (r) => r.effort).sort((a, b) => b[1].length - a[1].length)[0] || ["not recorded"])[0]], (b) => {
+  const { key } = period(), when = PRESETS[key] && key !== "all" ? PRESETS[key][0] : PERIOD().replace(/^./, (x) => x.toUpperCase());
+  openPanel(FAM[m], [when, "Effort: " + (groupBy(l.filter((r) => r.effort), (r) => r.effort).sort((a, b) => b[1].length - a[1].length)[0] || ["not recorded"])[0]], (b) => {
     const part = (title, key, label, fn) => { const rows = groupBy(l, key).map(([x, z]) => [x, add(z, (r) => r.cost)]).sort((x, y) => y[1] - x[1]); b.append(el("h3", "", title)); for (const [x, v] of rows.slice(0, 6)) { const i = item(b, "", label(x), v, fn && (() => fn(x)), rows[0][1]); i.lastChild.textContent = money(v); i.querySelector(".b").className = "b mb m-" + m; } rest(b, rows.length - 6); };
     facts(b, [[money(c), "Cost"], [whole(q), "Requests"], [secs(add(l, (r) => r.ms) / q), "Reply time"]]); b.append(el("h3", "", "Cost over time"), columns({ [m]: perSlot(l, (r) => r.cost) }, money, axMoney, FAM[m] + " cost over time", 110));
     b.append(el("h3", "", "Tokens")); for (const [x, k] of [["Reused from cache", "cache"], ["Saved to cache", "save"], ["Read new", "fresh"], ["Written", "out"]]) item(b, "", x, short(add(l, (r) => r[k])));

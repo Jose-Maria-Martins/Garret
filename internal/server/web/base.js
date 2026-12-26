@@ -12,7 +12,7 @@ const ICON = {
   sessions: "M13 6h8M13 18h8M3 4h6v5H3zM3 15h6v5H3z", agents: "M5 8h14v11H5zM12 8V4M9 13h.01M15 13h.01", models: "M6 6h12v12H6zM10 10h4v4h-4zM3 10h3M3 14h3M18 10h3M18 14h3M10 3v3M14 3v3M10 18v3M14 18v3",
   sites: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18", files: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
   wrapped: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M10 8.5v7l6-3.5z", data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
-  folder: "M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2", chat: "M4 5h16v11H10l-5 4v-4H4z", down: "M6 9l6 6l6-6", x: "M6 6l12 12M18 6L6 18", back: "M15 6l-6 6l6 6", next: "M9 6l6 6l-6 6", home: "M4 11l8-7l8 7v9h-5v-6h-6v6H4z", play: "M8 5v14l11-7z", look: "M5 21V4M5 4h13l-3 4.5L18 13H5", tools: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4", alert: "M12 4L2.8 20h18.4zM12 10v4.5M12 17.3v.1", fresh: "M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3", loop: "M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5",
+  folder: "M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2", chat: "M4 5h16v11H10l-5 4v-4H4z", down: "M6 9l6 6l6-6", x: "M6 6l12 12M18 6L6 18", back: "M15 6l-6 6l6 6", next: "M9 6l6 6l-6 6", home: "M4 11l8-7l8 7v9h-5v-6h-6v6H4z", play: "M8 5v14l11-7z", calendar: "M4 6h16v14H4zM4 10h16M9 3v5M15 3v5", look: "M5 21V4M5 4h13l-3 4.5L18 13H5", tools: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4", alert: "M12 4L2.8 20h18.4zM12 10v4.5M12 17.3v.1", fresh: "M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3", loop: "M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5",
 };
 const icon = (n) => { const s = sv("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); s.setAttribute("class", "ic"); s.append(sv("path", { d: ICON[n] })); return s; };
 
@@ -23,7 +23,13 @@ const money = (v) => v == null ? "Not recorded" : "$" + (v >= 100 ? Math.round(v
 const short = (v) => v >= 1e9 ? (v / 1e9).toFixed(1) + "B" : v >= 1e6 ? (v / 1e6).toFixed(v < 1e7 ? 1 : 0) + "M" : v >= 1e3 ? (v / 1e3).toFixed(v < 1e4 ? 1 : 0) + "k" : whole(v);
 const axMoney = (v) => "$" + (v < 10 && v % 1 ? v.toFixed(v < 1 ? 2 : 1) : whole(v)), axCount = (v) => v % 1 ? "" : short(v);
 /* ---------- parts the other pages share ---------- */
-const inSpan = (s) => s.t >= slots().from * 60, PERIOD = () => ({ 24: "in the last 24 hours", 168: "in the last 7 days", 0: "since " + FIRSTDAY })[span];
+const inSpan = (s) => { const { from, to } = period(); return s.t >= from * 60 && (to === HOURS || s.t < to * 60); };
+// A chat or subagent counts when its last activity is in the period, or any step or message of it is.
+const activeIn = (o) => inSpan({ t: nowMin() - o.ago }) || o.steps.some(inSpan) || !!o.asks && o.asks.some(inSpan);
+function PERIOD() {
+  const { key } = period(); if (key === "all") return "since " + FIRSTDAY; if (key === "today") return "today";
+  if (key !== "custom") return "in the " + PRESETS[key][0].toLowerCase(); const d = dates(); return (d.one ? "on " : "from ") + d.text;
+}
 const clock = (t) => { const d = stamp(0); d.setMinutes(Math.floor(t)); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }, dayOf = (t) => Math.floor(t / 1440), dayName = (d) => d === LASTDAY ? "Today" : d === LASTDAY - 1 ? "Yesterday" : dd(stamp(d * 24));
 const took = (ms) => ms < 1000 ? Math.round(ms) + " ms" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : dur(ms / 60000);
 const openChatPage = (c) => location.hash = "session/" + encodeURIComponent(c.id);

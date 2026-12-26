@@ -3,7 +3,7 @@
 const STEP = { w: "wrote in ", r: "read ", shell: "ran ", web: "opened ", mcp: "used ", skill: "used the skill ", other: "used " };
 let hCut = "project";
 function homePage() {
-  const g = el("div", "page"), head = el("div", "top"), box = el("div", "home split"), left = el("div", "stack"), right = el("div", "stack"), tiles = el("div", "tiles"); head.append(el("h1", "", "Home"), spanSeg());
+  const g = el("div", "page"), head = el("div", "top"), box = el("div", "home split"), left = el("div", "stack"), right = el("div", "stack"), tiles = el("div", "tiles"); head.append(el("h1", "", "Home"), periodPick());
   for (const k of ["act", "cost", "edit", "fail", "ask", "web"]) { const c = pane(METRICS[k][0], metric(k, PROJ, 118), { to: pageTo(METRICS[k][3]) }); c.querySelector("h2").title = METRICS[k][4]; tiles.append(c); }
   const grid = el("div", "proj"), draws = [];
   for (const p of PROJ.slice().sort((a, b) => a.last - b.last).slice(0, 4)) { const b = el("button"), c = el("canvas"), n = el("b", "", p.name); if (p.running) n.append(el("i", "lv")); b.append(c, n, el("span", "", `${plural(p.chats.length, "chat")}, ${plural(p.subs.length, "subagent")}`), el("span", "", p.running ? "Running now" : ago(p.last))); b.onclick = () => location.hash = "project/" + encodeURIComponent(p.slug); grid.append(b); draws.push(() => mini(c, p, true)); }

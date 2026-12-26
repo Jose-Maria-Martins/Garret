@@ -1,5 +1,6 @@
 "use strict";
-const openFound = () => FOUND.filter((f) => !cleared.has(f.id) && inSpan(f));
+// The count in the sidebar and the list on Home are about now: always the last 7 days, whatever the period.
+const openFound = () => FOUND.filter((f) => !cleared.has(f.id) && f.t >= (HOURS - 168) * 60);
 /* ---------- worth a look ---------- */
 let kindPick = "all";
 function foundPanel(f) {
@@ -17,7 +18,7 @@ function foundRow(f, small) {
   r.append(flagMark(f), t); if (!small) { const w = el("span", "opt fw"); w.append(el("span", "tr blk", f.c.name), el("small", "tr blk", f.c.p.name)); r.append(w); } r.append(el("span", "mu r", small ? ago(stepAgo({ t: f.t })) : clock(f.t))); r.onclick = () => { closePanel(); foundPanel(f); opener = r; }; return r;
 }
 function lookPage() {
-  const g = pageTop("Worth a look", spanSeg()), all = FOUND.filter((f) => inSpan(f)), open = all.filter((f) => !cleared.has(f.id)), done = all.filter((f) => cleared.has(f.id)), of = (k) => open.filter((f) => RULES[f.rule][0] === k);
+  const g = pageTop("Worth a look", periodPick()), all = FOUND.filter((f) => inSpan(f)), open = all.filter((f) => !cleared.has(f.id)), done = all.filter((f) => cleared.has(f.id)), of = (k) => open.filter((f) => RULES[f.rule][0] === k);
   g.append(el("p", "lead", open.length ? `${plural(open.length, "thing")} ${PERIOD()} you may want to check. Garret only points at them, it never blocks an agent.` : `Nothing to check ${PERIOD()}. New finds show up here by themselves.`));
   const two1 = el("div", "split"), list = kindPick === "done" ? done : kindPick === "all" ? open : of(kindPick), body = []; let day = -1;
   for (const f of list) { if (dayOf(f.t) !== day) { day = dayOf(f.t); body.push(el("h3", "day", dayName(day))); } body.push(foundRow(f)); }

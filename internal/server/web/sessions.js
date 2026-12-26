@@ -1,12 +1,15 @@
 "use strict";
 // Sessions and one session.
-let sPick = "all"; const SPICK = [["all", "All", () => true], ["run", "Running", (c) => c.running], ["code", "Code tab", (c) => c.where === "Code tab"], ["term", "Terminal", (c) => c.where === "Terminal"], ["look", "Worth a look", (c) => chatLook(c).length > 0]];
+let sPick = "all"; const SPICK = [["all", "All", () => true], ["run", "Running", (c) => c.running], ["code", "Code tab", (c) => c.where === "Code tab"], ["term", "Terminal", (c) => c.where === "Terminal"], ["look", "Worth a look", (c) => chatLook(c).some(inSpan)]];
 const chatLook = (c) => FOUND.filter((f) => f.c === c && !cleared.has(f.id)), mixBar = (steps) => { const w = el("span", "mix"); for (const [k, n] of KINDS) { const q = steps.filter((s) => kindOf(s) === k).length; if (q) { const i = el("i", "mk " + k); i.style.flexGrow = q; i.title = n + ": " + q; w.append(i); } } return w; };
 function sessionsPage() {
-  const all = PROJ.flatMap((p) => p.chats).filter((c) => inSpan({ t: c.lastT })).sort((a, b) => a.ago - b.ago), list = all.filter(SPICK.find((x) => x[0] === sPick)[2]), g = pageTop("Sessions", spanSeg()), nm = (c) => { const s = two(c.name, c.p.name), f = chatLook(c)[0]; if (f) s.firstChild.prepend(flagMark(f)); return s; };
-  const t = grid([["Session", "wide", nm], ["Status", "", status], ["Model", "opt nar", (c) => c.model], ["What it did", "opt mixc", (c) => mixBar(c.steps)], ["Actions", "r opt", (c) => whole(c.steps.length)], ["Subagents", "r opt nar", (c) => whole(c.p.subs.filter((s) => s.chat === c).length)], ["Cost", "r", (c) => money(costOf(c))], ["Working time", "r opt", (c) => dur(c.dur)], ["Last active", "r", (c) => ago(c.ago)]], list, openChatPage);
+  const all = PROJ.flatMap((p) => p.chats).filter(activeIn).sort((a, b) => a.ago - b.ago), list = all.filter(SPICK.find((x) => x[0] === sPick)[2]), g = pageTop("Sessions", periodPick()), nm = (c) => { const s = two(c.name, c.p.name), f = chatLook(c).find(inSpan); if (f) s.firstChild.prepend(flagMark(f)); return s; };
+  // A row counts what the chat did in the period; its own page has the whole chat.
+  const { from, to } = period(), did = new Map(list.map((c) => [c, c.steps.filter(inSpan)])), spent = (c) => c.req.length ? add(c.req.filter((r) => r.x >= from && r.x < to), (r) => r.cost) : null;
+  const t = grid([["Session", "wide", nm], ["Status", "", status], ["Model", "opt nar", (c) => c.model], ["What it did", "opt mixc", (c) => mixBar(did.get(c))], ["Actions", "r opt", (c) => whole(did.get(c).length)], ["Subagents", "r opt nar", (c) => whole(c.p.subs.filter((s) => s.chat === c && activeIn(s)).length)], ["Cost", "r", (c) => money(spent(c))], ["Working time", "r opt", (c) => dur(worked(did.get(c)))], ["Last active", "r", (c) => ago(c.ago)]], list, openChatPage);
   const leg = el("div", "leg pad"); for (const [k, n] of KINDS) { const x = el("span"); x.append(el("i", "mk " + k), n); leg.append(x); }
-  g.append(pane(plural(all.length, "session"), list.length ? [t, leg] : [el("p", "mu pad", "No session matches. Pick another filter or a longer period.")], { cls: "flush", side: pickSeg("Show", SPICK.map(([k, n, f]) => [k, n + " " + all.filter(f).length]), sPick, (v) => { sPick = v; }) }));
+  g.append(pane(plural(all.length, "session"), list.length ? [t, leg] : [el("p", "mu pad", "No session matches. Pick another filter or another period.")], { cls: "flush", side: pickSeg("Show", SPICK.map(([k, n, f]) => [k, n + " " + all.filter(f).length]), sPick, (v) => { sPick = v; }) }));
+  if (list.length && period().key !== "all") g.append(el("p", "foot", `Actions, subagents, cost and working time are what each chat did ${PERIOD()}. Open a chat to see all of it.`));
 }
 let cPick = "all"; const shutAsk = new Map();
 function sessionPage(c) {

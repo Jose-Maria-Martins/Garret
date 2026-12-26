@@ -34,6 +34,8 @@ const KIND = { risky: ["Risky", "alert"], fresh: ["New here", "fresh"], waste: [
 const dayNumber = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
 const tmin = (ms) => { const d = new Date(ms); return (dayNumber(d) - dayNumber(H0)) * 1440 + d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
 const msAt = (t) => { const d = new Date(H0); d.setMinutes(Math.floor(t), (t - Math.floor(t)) * 60); return d.getTime(); };
+// Working time in minutes: the gaps between steps, each counted for 5 minutes at most.
+const worked = (steps) => steps.reduce((n, x, i) => n + (i ? Math.min(5, x.t - steps[i - 1].t) : 0), 0);
 const nowMin = () => tmin(NOW), stepAgo = (s) => (NOW - msAt(s.t)) / 60000;
 
 /* ---------- names ---------- */
@@ -229,7 +231,7 @@ function tally(p) {
       }
     }
     // Working time counts the gaps between steps, each up to five minutes.
-    c.dur = c.steps.reduce((n, x, i) => n + (i ? Math.min(5, x.t - c.steps[i - 1].t) : 0), 0);
+    c.dur = worked(c.steps);
     // Running for: since the last gap of more than half an hour.
     const times = [...c.steps.map((s) => s.t), ...c.asks.map((a) => a.t)].sort((a, b) => a - b);
     let from = times.length ? times[0] : tmin(c.start);

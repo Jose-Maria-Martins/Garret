@@ -9,7 +9,7 @@ function sidebar(cur) {
   const group = (name, rows, cls) => { const g = el("div", "grp " + (cls || "")), h = el("button", "", name); h.prepend(icon("down")); h.setAttribute("aria-expanded", String(!shut.has(name))); h.onclick = () => { shut.has(name) ? shut.delete(name) : shut.add(name); sidebar(cur); }; g.append(h); if (!shut.has(name) || $("shell").classList.contains("slim")) g.append(...rows); box.append(g); };
   const row = (ic, text, fn, on, live) => { const b = el("button", "nav"); b.append(icon(ic), el("span", "tr", text)); b.title = text; if (live) b.append(el("i", "lv")); if (on) b.setAttribute("aria-current", "page"); b.onclick = () => { $("shell").classList.remove("menu"); fn(); }; return b; };
   const ps = PROJ.slice().sort((a, b) => a.last - b.last), cs = PROJ.flatMap((p) => p.chats).sort((a, b) => a.ago - b.ago);
-  const first = el("div", "grp"); first.append(row("home", "Home", () => location.hash = "home", cur === "home")); const lk = row("look", "Worth a look", () => location.hash = "look", cur === "look"), nf = openFound().length; if (nf) lk.append(el("b", "count", nf)); first.append(lk); box.append(first);
+  const first = el("div", "grp"); first.append(row("home", "Home", () => location.hash = "home", cur === "home")); const lk = row("look", "Worth a look", () => location.hash = "look", cur === "look"), nf = openFound().length; if (nf) { const n = el("b", "count", nf); n.title = "In the last 7 days"; lk.append(n); } first.append(lk); box.append(first);
   group("Recents", [...ps.slice(0, 3).map((p) => row("projects", p.name, () => location.hash = "project/" + encodeURIComponent(p.slug), cur === "project/" + p.slug, p.running)), ...cs.slice(0, 3).map((c) => row("chat", c.name, () => openChatPage(c), cur === "session/" + c.id, c.running))], "recents");
   for (const [name, l] of NAV) group(name, l.map(([id, t]) => row(id, t, () => { if (id === "projects") { mode = "graph"; if (location.hash === "#projects") return route(); } location.hash = id; }, cur === id || (id === "sessions" && cur.startsWith("session/") && !cs.slice(0, 3).some((c) => cur === "session/" + c.id)) || (id === "projects" && cur.startsWith("project/") && !ps.slice(0, 3).some((p) => cur === "project/" + p.slug)))));
 }
@@ -36,29 +36,42 @@ palq.oninput = search; palq.onkeydown = (e) => { if (e.key === "ArrowDown" || e.
 pal.onclick = (e) => { if (e.target === pal) pal.close(); };
 // The Wrapped story covers the page and has keys of its own.
 const openPal = () => { if (pal.open || document.body.classList.contains("wr-open")) return; palq.value = ""; search(); pal.showModal(); }; $("find").onclick = openPal;
-addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); } else if (e.key === "Escape" && !pal.open && !$("panel").hidden) clear(); else if (e.key === "Escape") $("shell").classList.remove("menu"); });
+addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); } else if (e.key === "Escape" && pickOpen()) return; else if (e.key === "Escape" && !pal.open && !$("panel").hidden) clear(); else if (e.key === "Escape") $("shell").classList.remove("menu"); });
 
 const PAGES = { now: nowPage, look: lookPage, timeline: timelinePage, sessions: sessionsPage, agents: agentsPage, tools: toolsPage, sites: sitesPage, files: filesPage, data: dataPage, wrapped: wrappedPage };
 
 /* ---------- routes and switches ---------- */
 const G = window.Garret;
 let here = "home", pending = null;
-function arrive() { if (!pending) return; const o = pending; pending = null; if (o.chats) { const c = o.cl; if (clusters.includes(c)) fitCluster(c); return; } if (!nodeOf(o) && o.type !== "folder") { range = 9e9; seg("rangeSeg", range); rebuildAll(false); } go(o); }
+function arrive() {
+  if (!pending) return; const o = pending; pending = null;
+  // What the period does not show is looked up in everything.
+  const seen = o.chats ? o.chats.some(activeIn) : o.type === "folder" ? [...o.agents.keys()].some(activeIn) : activeIn(o) && (o.type !== "sub" || activeIn(o.chat));
+  if (!seen) { setPreset("all"); rebuildAll(false); sidebar(here); }
+  if (o.chats) { const c = clusters.find((c) => c.p.key === o.key); if (c) fitCluster(c); return; } go(o);
+}
 function hashNow() { const h = location.hash.slice(1); try { return decodeURIComponent(h); } catch (e) { return h; } }
 const viewId = (v) => v === "home" ? "view-home" : v;
 function route() {
   const h = hashNow() || "home", p = h.startsWith("project/") && PROJ.find((x) => x.slug === h.slice(8)), ch = h.startsWith("session/") && PROJ.flatMap((x) => x.chats).find((x) => x.id === h.slice(8)), v = p ? "project" : h === "home" || h === "models" ? h : h !== "projects" ? "other" : mode;
-  if (h !== here) { $("other").scrollTop = 0; if (G.views.wrapped) G.views.wrapped.hide(); } here = h; $("other").setAttribute("aria-label", h); for (const s of ["graph", "list", "home", "models", "project", "other"]) $(viewId(s)).hidden = s !== v; sel = null; files = null; hover = null; closePanel(); sidebar(here);
-  if (v === "graph") { if (graphStale) { graphStale = false; if (size()) { refreshGraph(); for (const c of clusters) { c.x = c.tx; c.y = c.ty; } } fitAll(true); } else if (size()) { pack(true); fitAll(true); } kick(); arrive(); } else if (v === "list") listPage(); else if (v === "project") projectPage(p); else if (v === "home") homePage(); else if (v === "models") modelsPage();
+  shutPick(); if (h !== here) { $("other").scrollTop = 0; if (G.views.wrapped) G.views.wrapped.hide(); } here = h; $("other").setAttribute("aria-label", h); for (const s of ["graph", "list", "home", "models", "project", "other"]) $(viewId(s)).hidden = s !== v; sel = null; files = null; hover = null; closePanel(); sidebar(here);
+  if (v === "graph") { if (graphStale) { graphStale = false; size(); refreshGraph(); for (const c of clusters) { c.x = c.tx; c.y = c.ty; } fitAll(true); } else if (size()) { pack(true); fitAll(true); } kick(); arrive(); } else if (v === "list") listPage(); else if (v === "project") projectPage(p); else if (v === "home") homePage(); else if (v === "models") modelsPage();
   else if (ch) sessionPage(ch); else (PAGES[h] || sessionsPage)();
 }
 const seg = (id, v) => { for (const b of $(id).children) b.setAttribute("aria-pressed", String(b.dataset.v === String(v) || +b.dataset.v === v)); };
 const onSeg = (id, fn) => { $(id).onclick = (e) => { const b = e.target.closest("button"); if (b) { for (const x of $(id).children) x.setAttribute("aria-pressed", String(x === b)); fn(b.dataset.v); } }; };
-onSeg("rangeSeg", (v) => { range = +v; rebuildAll(false); });
 onSeg("modeSeg", (v) => { setMode(v); seg("modeSeg", "graph"); });
 
 function repaint() { readColours(); kick(); if (!$("project").hidden) { const c = document.querySelector(".core canvas"); if (c) mini(c, shownProject); } if (!$("view-home").hidden && homePage.draw) homePage.draw(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+// theme.js applies the saved theme before the page is drawn; without one the page follows the system.
+const THEMES = ["light", "dark", "system"], root = document.documentElement;
+onSeg("themeSeg", (v) => {
+  if ($("shell").classList.contains("slim")) v = THEMES[(THEMES.indexOf(v) + 1) % 3]; // folded, only the theme in use shows: a click moves to the next
+  if (v === "system") delete root.dataset.theme; else root.dataset.theme = v;
+  try { localStorage.setItem("garret.theme", v); } catch (e) { /* not remembered */ }
+  seg("themeSeg", v); document.querySelector("#themeSeg [aria-pressed=true]").focus(); repaint();
+});
 addEventListener("hashchange", () => { if (REPLY) route(); });
 new ResizeObserver(() => { if (REPLY && !$("graph").hidden && size()) { pack(true); if (sel) select(sel); else fitAll(true); draw(performance.now()); } }).observe($("graph"));
 
@@ -73,8 +86,8 @@ $("pres").onclick = () => {
 
 /* ---------- live ---------- */
 let loadedAt = 0, waiting = 0, loading = false, graphStale = false;
-// Not while the panel, search, a drag or the story is open: they hold on to what is on screen.
-const busy = () => !$("panel").hidden || pal.open || grab || dragging || document.body.classList.contains("wr-open");
+// Not while the panel, search, the period menu, a drag or the story is open: they hold on to what is on screen.
+const busy = () => !$("panel").hidden || pal.open || pickOpen() || grab || dragging || document.body.classList.contains("wr-open");
 let dragging = false;
 addEventListener("pointerdown", () => { dragging = true; }, true);
 for (const e of ["pointerup", "pointercancel", "blur"]) addEventListener(e, () => { dragging = false; }, true);
@@ -138,7 +151,8 @@ async function start() {
 }
 try { PRES = G.pres = localStorage.getItem("garret.presentation") === "1"; } catch (e) { /* the page works without it */ }
 $("pres").setAttribute("aria-pressed", String(PRES));
-seg("modeSeg", "graph"); seg("rangeSeg", 9e9);
+seg("modeSeg", "graph");
+seg("themeSeg", root.dataset.theme || "system");
 readColours();
 try { if (localStorage.getItem("garret.sidebar") === "slim") setSlim(true); } catch (e) { /* the page works without it */ }
 start();
