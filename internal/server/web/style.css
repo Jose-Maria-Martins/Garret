@@ -291,7 +291,7 @@ tr.still { cursor: default; } td.wide { min-width: 150px; }
 .strip .btn { margin-left: auto; font-size: 13px; }
 .count { margin-left: auto; min-width: 20px; text-align: center; font-size: 11px; font-weight: 500; line-height: 17px; padding: 0 5px; border-radius: 9px; background: var(--ink-2); color: var(--side); font-variant-numeric: tabular-nums; }
 .slim .nav .count { display: none; }
-.hbar { flex: 1; height: 6px; min-width: 24px; } .hbar i { display: block; height: 6px; border-radius: 3px; background: var(--agent); } .hbar i.web { background: var(--web); } .hbar i.mcp { background: var(--mcp); } .hbar i.w { background: var(--write); } .hbar i.r { background: var(--read); }
+.hbar { flex: 1; height: 6px; min-width: 24px; } .hbar i { display: block; height: 6px; border-radius: 3px; background: var(--agent); } .hbar i.web { background: var(--web); } .hbar i.w { background: var(--write); } .hbar i.r { background: var(--read); }
 .bn { display: flex; align-items: center; gap: 10px; } .bn .num { min-width: 30px; text-align: right; } td.barc { width: 24%; min-width: 120px; }
 .mix { display: flex; gap: 2px; width: 100%; min-width: 90px; } .mix .mk { width: auto; height: 7px; flex: 1 1 0; min-width: 2px; border-radius: 2px; } .mix .mk.r { background: var(--read); border: 0; } td.mixc { width: 16%; }
 .rule { display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border-radius: 6px; } button.rule:hover, .rule[aria-current] { background: var(--hover); } .rule .g { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; } .rule > .r { flex: none; font-variant-numeric: tabular-nums; } .rule.none .g, .rule.none .r { color: var(--ink-3); font-weight: 400; } .rule code { font-weight: 400; }

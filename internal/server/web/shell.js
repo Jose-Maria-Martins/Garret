@@ -1,7 +1,7 @@
 "use strict";
 // The sidebar, search, the routes and the switches. Loaded last: it starts the app.
 let mode = "graph"; const setMode = (m) => { mode = m; route(); };
-const NAV = [["Live", [["now", "Now"], ["timeline", "Timeline"]]], ["Explore", [["projects", "Projects"], ["sessions", "Sessions"], ["agents", "Agents"], ["models", "Models"], ["tools", "Tools"], ["sites", "Sites"], ["files", "Files"]]], ["Settings", [["data", "Data"]]]];
+const NAV = [["Live", [["now", "Now"], ["timeline", "Timeline"]]], ["Explore", [["projects", "Projects"], ["sessions", "Sessions"], ["models", "Models"], ["toolbox", "Toolbox"], ["sites", "Sites"], ["files", "Files"]]], ["Settings", [["data", "Data"]]]];
 // Pages without a group of their own: Home sits on top, Wrapped is played from Home.
 const MORE = [["home", "Home"], ["look", "Worth a look"], ["wrapped", "Wrapped"]], shut = new Set();
 function sidebar(cur) {
@@ -9,7 +9,7 @@ function sidebar(cur) {
   const group = (name, rows, cls) => { const g = el("div", "grp " + (cls || "")), h = el("button", "", name); h.prepend(icon("down")); h.setAttribute("aria-expanded", String(!shut.has(name))); h.onclick = () => { shut.has(name) ? shut.delete(name) : shut.add(name); sidebar(cur); }; g.append(h); if (!shut.has(name) || $("shell").classList.contains("slim")) g.append(...rows); box.append(g); };
   const row = (ic, text, fn, on, live) => { const b = el("button", "nav"); b.append(icon(ic), el("span", "tr", text)); b.title = text; if (live) b.append(el("i", "lv")); if (on) b.setAttribute("aria-current", "page"); b.onclick = () => { $("shell").classList.remove("menu"); fn(); }; return b; };
   const ps = PROJ.slice().sort((a, b) => a.last - b.last), cs = PROJ.flatMap((p) => p.chats).sort((a, b) => a.ago - b.ago);
-  const first = el("div", "grp"); first.append(row("home", "Home", () => location.hash = "home", cur === "home")); const lk = row("look", "Worth a look", () => location.hash = "look", cur === "look"), nf = openFound().length; if (nf) { const n = el("b", "count", nf); n.title = "In the last 7 days"; lk.append(n); } first.append(lk); box.append(first);
+  const first = el("div", "grp"); first.append(row("home", "Home", () => location.hash = "home", cur === "home")); const lk = row("look", "Worth a look", () => location.hash = "look", cur === "look"), red = Toolbox.redNow().red.length, nf = openFound().length + red; if (nf) { const n = el("b", "count", nf); n.title = "In the last 7 days" + (red ? ", and files with warning signs" : ""); lk.append(n); } first.append(lk); box.append(first);
   group("Recents", [...ps.slice(0, 3).map((p) => row("projects", p.name, () => location.hash = "project/" + encodeURIComponent(p.slug), cur === "project/" + p.slug, p.running)), ...cs.slice(0, 3).map((c) => row("chat", c.name, () => openChatPage(c), cur === "session/" + c.id, c.running))], "recents");
   for (const [name, l] of NAV) group(name, l.map(([id, t]) => row(id, t, () => { if (id === "projects") { mode = "graph"; if (location.hash === "#projects") return route(); } location.hash = id; }, cur === id || (id === "sessions" && cur.startsWith("session/") && !cs.slice(0, 3).some((c) => cur === "session/" + c.id)) || (id === "projects" && cur.startsWith("project/") && !ps.slice(0, 3).some((p) => cur === "project/" + p.slug)))));
 }
@@ -23,7 +23,7 @@ const pal = $("pal"), palq = $("palq"); let found = [], at = 0;
 function search() {
   const q = palq.value.trim().toLowerCase(), all = [];
   for (const p of PROJ) { all.push(["projects", p.name, "Project", () => location.hash = "project/" + encodeURIComponent(p.slug), 0]); for (const c of p.chats) all.push(["chat", c.name, p.name, () => openChatPage(c), 1]); for (const f of p.folders) all.push(["folder", f.name, p.name, () => openChat(f), 2]); }
-  for (const t of TOOLS) all.push(["tools", t.name, t.k === "mcp" ? "MCP server" : "Skill", () => { toolPick = "all"; location.hash = "tools"; }, 2]); for (const x of new Set(STEPS.map((q) => q.site).filter(Boolean))) all.push(["sites", x, "Site", () => location.hash = "sites", 3]);
+  for (const t of TOOLS) all.push(["toolbox", t.name, t.k === "mcp" ? "MCP server" : "Skill", () => toolboxPage.open(t.k + ":" + t.raw), 2]); for (const x of new Set(STEPS.map((q) => q.site).filter(Boolean))) all.push(["sites", x, "Site", () => location.hash = "sites", 3]);
   for (const [, l] of [["", MORE], ...NAV]) for (const [id, t] of l) all.push([id, t, "Page", () => location.hash = id, 0]);
   found = (q ? all.filter((x) => (x[1] + " " + x[2]).toLowerCase().includes(q)).sort((a, b) => (b[1].toLowerCase().startsWith(q) - a[1].toLowerCase().startsWith(q)) || a[4] - b[4]) : all.filter((x) => x[2] === "Project")).slice(0, 12); at = 0; results();
 }
@@ -36,9 +36,9 @@ palq.oninput = search; palq.onkeydown = (e) => { if (e.key === "ArrowDown" || e.
 pal.onclick = (e) => { if (e.target === pal) pal.close(); };
 // The Wrapped story covers the page and has keys of its own.
 const openPal = () => { if (pal.open || document.body.classList.contains("wr-open")) return; palq.value = ""; search(); pal.showModal(); }; $("find").onclick = openPal;
-addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); } else if (e.key === "Escape" && pickOpen()) return; else if (e.key === "Escape" && !pal.open && !$("panel").hidden) clear(); else if (e.key === "Escape") $("shell").classList.remove("menu"); });
+addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); } else if (e.key === "Escape" && (pickOpen() || document.querySelector(":popover-open"))) return; else if (e.key === "Escape" && !pal.open && !$("panel").hidden) clear(); else if (e.key === "Escape") $("shell").classList.remove("menu"); });
 
-const PAGES = { now: nowPage, look: lookPage, timeline: timelinePage, sessions: sessionsPage, agents: agentsPage, tools: toolsPage, sites: sitesPage, files: filesPage, data: dataPage, wrapped: wrappedPage };
+const PAGES = { now: nowPage, look: lookPage, timeline: timelinePage, sessions: sessionsPage, toolbox: toolboxPage, sites: sitesPage, files: filesPage, data: dataPage, wrapped: wrappedPage };
 
 /* ---------- routes and switches ---------- */
 const G = window.Garret;
@@ -53,6 +53,8 @@ function arrive() {
 function hashNow() { const h = location.hash.slice(1); try { return decodeURIComponent(h); } catch (e) { return h; } }
 const viewId = (v) => v === "home" ? "view-home" : v;
 function route() {
+  // The pages the Toolbox replaced lead to it.
+  if (hashNow() === "agents" || hashNow() === "tools") { toolboxPage.tab(hashNow() === "agents" ? "agents" : "all"); history.replaceState(null, "", "#toolbox"); }
   const h = hashNow() || "home", p = h.startsWith("project/") && PROJ.find((x) => x.slug === h.slice(8)), ch = h.startsWith("session/") && PROJ.flatMap((x) => x.chats).find((x) => x.id === h.slice(8)), v = p ? "project" : h === "home" || h === "models" ? h : h !== "projects" ? "other" : mode;
   shutPick(); if (h !== here) { $("other").scrollTop = 0; if (G.views.wrapped) G.views.wrapped.hide(); } here = h; $("other").setAttribute("aria-label", h); for (const s of ["graph", "list", "home", "models", "project", "other"]) $(viewId(s)).hidden = s !== v; sel = null; files = null; hover = null; closePanel(); sidebar(here);
   if (v === "graph") { if (graphStale) { graphStale = false; size(); refreshGraph(); for (const c of clusters) { c.x = c.tx; c.y = c.ty; } fitAll(true); } else if (size()) { pack(true); fitAll(true); } kick(); arrive(); } else if (v === "list") listPage(); else if (v === "project") projectPage(p); else if (v === "home") homePage(); else if (v === "models") modelsPage();
@@ -87,7 +89,7 @@ $("pres").onclick = () => {
 /* ---------- live ---------- */
 let loadedAt = 0, waiting = 0, loading = false, graphStale = false;
 // Not while the panel, search, the period menu, a drag or the story is open: they hold on to what is on screen.
-const busy = () => !$("panel").hidden || pal.open || pickOpen() || grab || dragging || document.body.classList.contains("wr-open");
+const busy = () => !$("panel").hidden || pal.open || document.querySelector(":popover-open") || grab || dragging || document.body.classList.contains("wr-open");
 let dragging = false;
 addEventListener("pointerdown", () => { dragging = true; }, true);
 for (const e of ["pointerup", "pointercancel", "blur"]) addEventListener(e, () => { dragging = false; }, true);
@@ -113,20 +115,31 @@ function apply(d) {
   for (const h of document.querySelectorAll(".askh[data-k]")) shutAsk.set(h.dataset.k, h.getAttribute("aria-expanded") === "true");
   for (const c of clusters) for (const n of c.nodes) old.set(n.id, [n.x, n.y]);
   shape(d);
-  if (first) { size(); rebuildAll(true); return route(); }
+  if (first) { size(); rebuildAll(true); route(); if (here !== "toolbox") loadToolbox(); return; }
   const moved = Math.round((H0 - wasH0) / 86400000); if (moved) { if (tDay != null) tDay = Math.max(0, tDay - moved); tZoom = null; }
   if (!$("graph").hidden) refreshGraph(); else graphStale = true;
   keepPlace(() => {
     sidebar(here);
-    if (here === "home") homePage(); else if (here === "now") nowPage(); else if (here === "look") lookPage(); else if (running) { const c = PROJ.flatMap((p) => p.chats).find((x) => "session/" + x.id === here); if (c) sessionPage(c); }
+    if (here === "home") homePage(); else if (here === "now") nowPage(); else if (here === "look") lookPage(); else if (here === "toolbox") toolboxPage(); else if (running) { const c = PROJ.flatMap((p) => p.chats).find((x) => "session/" + x.id === here); if (c) sessionPage(c); }
   });
+  // The Toolbox page fetches its list itself.
+  if (here !== "toolbox") loadToolbox();
+}
+// Red signs count in Worth a look, so the Toolbox's list is read with the record, after the
+// page has drawn. Without it the rest works as before.
+async function loadToolbox() {
+  try { if (await Toolbox.load()) toolboxArrived(); } catch (e) { /* the rest works without it */ }
+}
+// A new list: the sidebar's count, and the pages outside the Toolbox that show red signs.
+function toolboxArrived() {
+  keepPlace(() => { sidebar(here); if (busy()) return; if (here === "home") homePage(); else if (here === "look") lookPage(); });
 }
 function keepPlace(draw2) {
-  const view = openView(), y = view.scrollTop, side = $("navs").scrollTop, at2 = document.activeElement, box = at2 && ($("navs").contains(at2) ? $("navs") : view.contains(at2) ? view : null), all = (b) => [...b.querySelectorAll("button, [tabindex], input")], i = box ? all(box).indexOf(at2) : -1, text = i >= 0 ? at2.textContent : "";
-  const metros = [...view.querySelectorAll(".metro")].map((m) => m.scrollLeft + m.clientWidth >= m.scrollWidth - 4 ? 1e5 : m.scrollLeft);
+  const view = openView(), y = view.scrollTop, side = $("navs").scrollTop, at2 = document.activeElement, box = at2 && ($("navs").contains(at2) ? $("navs") : view.contains(at2) ? view : null), all = (b) => [...b.querySelectorAll("button, [tabindex], input, a[href]")], i = box ? all(box).indexOf(at2) : -1, text = i >= 0 ? at2.textContent : "";
+  const metros = [...view.querySelectorAll(".metro, .gbox, .punch")].map((m) => m.scrollLeft + m.clientWidth >= m.scrollWidth - 4 ? 1e5 : m.scrollLeft);
   draw2();
   view.scrollTop = y; $("navs").scrollTop = side;
-  requestAnimationFrame(() => view.querySelectorAll(".metro").forEach((m, j) => { if (j < metros.length) m.scrollLeft = metros[j]; }));
+  requestAnimationFrame(() => view.querySelectorAll(".metro, .gbox, .punch").forEach((m, j) => { if (j < metros.length) m.scrollLeft = metros[j]; }));
   if (i >= 0) { const l = all(box), n = l[i] && l[i].textContent === text ? l[i] : l.find((x) => x.textContent === text) || l[i]; if (n) n.focus({ preventScroll: true }); }
 }
 let es = null;

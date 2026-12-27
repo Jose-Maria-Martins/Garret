@@ -76,6 +76,17 @@ Scope is `user` for the home files and `project` for the folder files and for `p
 
 If the inventory equals the latest full one for the same folder (ignoring the session id), a small row pointing at it (`same_as`) is stored instead.
 
+## Skill and agent files
+
+For the Toolbox page, Garret also reads the files of each skill and agent, to check them:
+
+- `~/.claude/skills/<name>/`, `<cwd>/.claude/skills/<name>/` and the synced skills in `~/.claude/skills/synced/`: the files of each folder that holds a `SKILL.md`.
+- The `.md` files in `~/.claude/agents/` and `<cwd>/.claude/agents/`.
+
+Limits: 2,000 files and 2 MB a file for each item, no links followed out of the item's folder, unreadable files skipped. An item cut short is shown as partly checked.
+
+It keeps the description from the header, whether only you can start a skill, an agent's model, effort and tools, the number of files and scripts, dates, one fingerprint, and for each warning sign its kind, file and line. It never stores, logs or sends the text of a file.
+
 ## What the file watcher adds
 
 Hooks do not see files changed by a command or script the agent runs. While a Claude Code session is active in a folder, the file watcher records changes there (Windows only for now, see `docs/compatibility.md`). They appear as "Files changed by commands" when no Claude Code `Write`, `Edit` or `NotebookEdit` of the same path happened within 5 seconds. It does not say which command made the change, and it cannot tell a change made by the agent's command from one made by you or another program in the same folder while a session is active.

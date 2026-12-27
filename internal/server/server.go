@@ -77,10 +77,12 @@ type Server struct {
 	OnListening func()
 
 	// Set by Run (tests set them directly). Both are used only by the writer goroutine.
-	watcher     *watch.Watcher // nil: no file watching
-	cowork      *cowork.Poller // nil: Cowork sessions are not looked for
-	coworkEvery time.Duration  // how often to look for Cowork sessions; 0: every 30 seconds
-	home        string         // the home folder for the session inventory; "": no inventory
+	watcher     *watch.Watcher  // nil: no file watching
+	cowork      *cowork.Poller  // nil: Cowork sessions are not looked for
+	coworkEvery time.Duration   // how often to look for Cowork sessions; 0: every 30 seconds
+	home        string          // the home folder for the session inventory; "": no inventory
+	looks       []func()        // skills and agents still to look at
+	looking     map[string]bool // folders on that list, not yet listed
 }
 
 // New creates a server on the given port (use app.Port outside tests).
@@ -136,8 +138,30 @@ func (s *Server) writer() {
 	if err := s.st.Migrate(); err != nil {
 		log.Printf("migrate the database: %v", err)
 	}
-	for it := range s.queue {
-		s.process(it)
+	start := time.After(lookDelay)
+	for {
+		if len(s.looks) > 0 {
+			// Events go first; a step is taken only when none is waiting.
+			select {
+			case it, ok := <-s.queue:
+				if !ok {
+					return
+				}
+				s.process(it)
+			default:
+				s.lookNext()
+			}
+			continue
+		}
+		select {
+		case it, ok := <-s.queue:
+			if !ok {
+				return
+			}
+			s.process(it)
+		case <-start:
+			s.lookAtStart()
+		}
 	}
 }
 
@@ -412,6 +436,10 @@ func (s *Server) observe(at time.Time, evs []adapter.Event) {
 		}
 		if e.Kind == "session_start" && s.home != "" {
 			s.recordInventory(e.SessionID, e.Cwd, at)
+			s.look("")
+			if e.Cwd != "" {
+				s.look(e.Cwd)
+			}
 		}
 	}
 }

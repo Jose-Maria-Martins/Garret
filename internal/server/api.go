@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -27,10 +28,15 @@ const (
 	maxFindID = 200
 )
 
+// signID is the id of the red signs of one skill or agent. It carries the fingerprint
+// of its files, so they are pointed at again once they change.
+var signID = regexp.MustCompile(`^sign:[0-9a-f]{64}$`)
+
 func (s *Server) routeAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/app", s.handleApp)
 	mux.HandleFunc("GET /api/data", s.handleData)
 	mux.HandleFunc("GET /api/rewind", s.handleRewind)
+	mux.HandleFunc("GET /api/toolbox", s.handleToolbox)
 	// Outside /api/, which is read only.
 	mux.HandleFunc("POST /looks/{id}", s.handleLook)
 }
@@ -64,7 +70,7 @@ func (s *Server) handleLook(w http.ResponseWriter, r *http.Request) {
 	}
 	id, fine := r.PathValue("id"), r.URL.Query().Get("fine")
 	rule, _, _ := strings.Cut(id, ":")
-	if !look.Rules[rule] || len(id) > maxFindID || (fine != "0" && fine != "1") {
+	if !look.Rules[rule] && !signID.MatchString(id) || len(id) > maxFindID || (fine != "0" && fine != "1") {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

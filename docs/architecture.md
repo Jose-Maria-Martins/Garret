@@ -39,6 +39,7 @@ Claude Code waits for a synchronous hook to answer. So the HTTP handler does as 
 | `internal/summary` | the day summary for `garret today`; `garret rewind` and `/api/data` use it too |
 | `internal/record` | builds the reply of `/api/app`: chats, subagent runs, messages, steps, model requests, tools, changed files |
 | `internal/look` | the rules behind Worth a look and the shell command reader they use; plain functions of the steps |
+| `internal/toolbox` | reads skill folders and agent files, finds the warning signs, reads Claude's notes file |
 | `internal/watch` | file watcher: session roots, ignore list, merging, Windows `ReadDirectoryChanges` |
 | `internal/inventory` | what is installed at session start (MCP servers, skills, plugins, hook events) |
 | `internal/cowork` | Cowork sessions: polls the desktop app's session file, writes rows, hands the folders to the file watcher |
@@ -61,7 +62,8 @@ Data folder: `%LOCALAPPDATA%\garret\` on Windows, `~/Library/Application Support
 
 - `events_raw`: `id`, `received_at` (UTC, RFC 3339 with milliseconds), `agent` (an adapter name, or `fs`, `inventory` or `cowork`), `payload` (JSON text exactly as received, or as Garret wrote it for `fs`, `inventory` and `cowork`).
 - `events` (rebuildable with `garret rebuild`): `id`, `raw_id`, `ts`, `agent`, `session_id`, `cwd`, `phase`, `kind`, `tool_name`, `target`, `domain`, `ok`, `bytes_in`, `bytes_out`, `duration_ms`, `tool_use_id`, `prompt_id`, `mode` (permission mode), `agent_id` and `agent_type` (the subagent that acted), `spawned_id` (the subagent an `Agent` call started), `mcp_name`, `mcp_source`, `partial` (1 for a `Read` that started at an offset). Indexes on `ts` and `session_id`.
-- `looks`: `id` (a find's id), `at`. The finds the user marked as fine. It is not derived from anything.
+- `looks`: `id` (a find's id), `at`. The finds the user marked as fine. It is not derived from anything. A find's id is `<rule>:<step key>`; the red signs of a skill or agent are marked as `sign:<fingerprint>`.
+- `toolbox`: one row per skill or agent, keyed by `kind`, `scope` (`user`, `project` or `synced`), `place` (the project folder, lower case) and `path`. It keeps `project`, `name`, `descr` (the header's description, 300 characters at most), `only_you`, `model`, `effort`, `tools`, `files`, `scripts`, `newest`, `fingerprint` (SHA-256 of the paths and contents), `stamp` (of sizes and dates, to skip unchanged items), `partly`, `removed`, `signs` (kind, level, file and line), `first`, `changed` and `checked`. The text of a skill or agent is not stored. Removed items stay, marked.
 
 `/api/app` pairs the rows of one tool call by `tool_use_id`. The day summary still pairs a `before` row with its `after` or `failed` row by session, kind, tool name and target, in time order, so two identical calls running at the same time are counted correctly but not necessarily matched row for row.
 
@@ -92,7 +94,8 @@ The tiers it reports are a plan, not behaviour yet: full payloads for a time, th
 `GET /` serves the embedded page (plain HTML, CSS, JS; no build step). Every page with a period picker shares one period, which lives in the page (`web/charts.js`); changing it asks the recorder for nothing. The endpoints are registered in `internal/server`:
 
 - `GET /api/app?days=N` (1 to 400, default 90) returns everything the pages show, built by `internal/record`. Times are epoch milliseconds and lists are never null. A bad `days` gets 400. A `UserPromptSubmit` is stored as kind `prompt`, with any `<system-reminder>` block removed, when the user typed it, and as `app_message` (target: the tag) when the app sent it; each message in `asks` says who sent it in `by`, and its `text` is empty unless that is `you`. Each message the user typed is one ask, also when typed during a running turn, whose prompt id it shares; a step or request belongs to the latest of the user's asks with its prompt id that is not after it. Each find in `found` lists in `hits`, step by step, the shell commands that matched.
-- `POST /looks/{id}?fine=1` marks a find as fine, `?fine=0` puts it back; it answers 204. It needs an `Origin` header equal to the page's own address (else 403), a known rule name and an id of at most 200 characters (else 400).
+- `POST /looks/{id}?fine=1` marks a find as fine, `?fine=0` puts it back; it answers 204. It needs an `Origin` header equal to the page's own address (else 403), a known rule name and an id of at most 200 characters, or `sign:` and a 64 digit fingerprint (else 400).
+- `GET /api/toolbox` returns what the looks stored; it never reads the files itself. `items` is one entry per skill or agent (`k`, `name`, `scope`, `project`, `desc`, `only_you`, `model`, `effort`, `tools`, `files`, `scripts`, `first`, `changed`, `checked`, `partly`, `removed`, `fingerprint`, `signs`). `notes` is the notes file as Garret takes it (`checked`, `items`). `file` is the path of that file, so the page can ask Claude to write it. `twins` lists the groups of HTTP and SSE servers in the newest inventory that share a host, by the names their calls carry; the host is not sent, and servers on this computer are left out. Lists are never null, except `tools` when a header names none.
 - `GET /api/data` returns the sources (hooks, telemetry, watcher, Cowork, last event), database size and pruning preview, counts and the inventory. The inventory exposes only MCP server name, type and scope, skills, plugins and hook events, never commands, hosts, arguments, headers or environment.
 - `GET /api/raw/{id}` returns one raw payload, `GET /api/status` the counts used by `garret status`, `GET /api/rewind` the weekly recap.
 
@@ -123,6 +126,22 @@ Goal: record files changed by commands and scripts the agent runs (`sed`, a Pyth
 ## Inventory (`internal/inventory`)
 
 When the writer stores a claude-code `SessionStart` it reads what the agent has installed (names only; see `docs/agents/claude-code.md` for exactly what is and is not read) and stores a raw row with agent `inventory`. If the result equals the latest full inventory for the same `cwd` (ignoring the session id), a small row `{"session_id","cwd","same_as":<raw id>}` is stored instead, so each session still links to an inventory. Derived: one event of kind `inventory`, target like `3 MCP, 5 skills, 2 plugins`. `/api/app` lists every server and skill of every inventory in `tools`. The reading runs in the writer goroutine; a missing or unreadable file is skipped. `events_raw` has an extra index on `(agent, id)` for the lookup of the latest inventory.
+
+## Skills and agents (`internal/toolbox`)
+
+The writer goroutine reads skill folders and agent files after a claude-code `SessionStart` (the user's and the session's project) and once shortly after the recorder starts (the user's and the projects already known). Events go first. An item is read again only when its files' sizes or dates changed. The checks and limits are in `docs/agents/claude-code.md`.
+
+### The notes file
+
+`toolbox-notes.json`, next to the database. Claude writes it when you ask for a check; Garret only reads it. A missing, broken or larger than 1 MB file is the same as none. At most 2,000 notes are taken, long texts are cut, unknown fields are ignored and a link must be `https`.
+
+```json
+{"version": 1, "checked": "2026-12-26",
+ "items": [{"k": "skill, agent or mcp", "name": "", "label": "", "what": "one plain sentence",
+   "status": "same, newer, retired or unknown", "theirs": "2026-10-28", "url": "https://...", "note": ""}]}
+```
+
+`label` is a readable name for a connector that only has an id.
 
 ## Cowork (`internal/cowork`)
 

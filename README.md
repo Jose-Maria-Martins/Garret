@@ -18,7 +18,7 @@
 - **Now.** Follow a running chat step by step while it works: the files it opens, the commands it runs, the sites it visits.
 - **Projects.** A graph of your projects, each with its chats, subagents and the folders they worked in. Click one for its own page.
 - **Worth a look.** Actions you may want to check, such as deleted files, forced pushes and package installs, found by 13 named rules. Garret only points them out.
-- **Tools.** The MCP servers, skills and plugins you have installed, and which ones your agents never used.
+- **Toolbox.** Your skills, agents and MCP servers, which projects use each one, which ones never ran, and a check of skill and agent files for warning signs.
 - **Models.** Tokens and cost per model and per chat.
 
 Ctrl K searches everything: projects, chats, folders, tools and sites.

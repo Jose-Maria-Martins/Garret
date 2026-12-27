@@ -10,6 +10,9 @@ function sessionsPage() {
   const leg = el("div", "leg pad"); for (const [k, n] of KINDS) { const x = el("span"); x.append(el("i", "mk " + k), n); leg.append(x); }
   g.append(pane(plural(all.length, "session"), list.length ? [t, leg] : [el("p", "mu pad", "No session matches. Pick another filter or another period.")], { cls: "flush", side: pickSeg("Show", SPICK.map(([k, n, f]) => [k, n + " " + all.filter(f).length]), sPick, (v) => { sPick = v; }) }));
   if (list.length && period().key !== "all") g.append(el("p", "foot", `Actions, subagents, cost and working time are what each chat did ${PERIOD()}. Open a chat to see all of it.`));
+  // Over the chats that did something in the period, whatever the filter above.
+  const cs = [...new Set(STEPS.filter(inSpan).map((s) => s.c))], part = (title, by, note) => { const l = groupBy(cs, by).sort((a, b) => b[1].length - a[1].length), w = el("div"); for (const [x, q] of l) item(w, "", x, q.length, null, l[0][1].length); return pane(title, [...w.children, el("p", "mu also", note)], { cls: "list" }); }, low = el("div", "split even");
+  low.append(part("Where you started them", (c) => c.where, "Cowork chats show up here too. They do not report their model or cost."), part("What they may do", (c) => c.mode, "Set when a chat starts. Garret only records it.")); g.append(low);
 }
 let cPick = "all"; const shutAsk = new Map();
 function sessionPage(c) {

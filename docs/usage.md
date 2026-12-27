@@ -61,6 +61,19 @@ The page then shows cost in US$, requests and tokens per model and per chat. The
 
 This covers Claude Code in the CLI and the Code tab of the desktop app. It does not cover Cowork. Only JSON is accepted; if Claude Code is set to protobuf, Garret answers 415 and counts the refusal.
 
+## The Toolbox page
+
+The Toolbox lists your skills, agents and MCP servers. It has four tabs: Everything, Skills, Agents and MCP servers.
+
+- **Dates.** Counts and costs follow the dates you pick. Verdicts and safety checks use everything Garret has.
+- **Verdicts.** Each item gets one word: Keep, Look, Turn off or Block. The panel of an item says why. There is no score.
+- **Safety checks.** Garret reads the files of your skills and agents and looks for known tricks, such as hidden characters, code that is downloaded and run, and scripts that read your keys. It finds known tricks, not every trick. It cannot read the code of an MCP server.
+- **Warning signs.** A red sign shows on every tab and on Worth a look until you press "Looks fine", or until the files change.
+- **Ask Claude.** Each question is a link that opens the Claude app with the text typed in. Nothing is sent until you send it. Garret never blocks or changes anything: you ask, and Claude makes the change.
+- **Claude's notes.** Garret never goes online. Plain descriptions, newer versions and connector names come from a file Claude writes when you ask for a new check.
+
+Worth a look has a question for each kind of find, too.
+
 ## Cowork
 
 Since 6 Oct 2026 Cowork (the agent tab of the Claude desktop app) runs in Anthropic's cloud, and hooks never fire for it. The desktop app keeps one local file, `remote-session-spaces.json`, that lists each Cowork session and the folders on this computer it is connected to. Garret checks it every 30 seconds and records each new session with its folders. Cowork reads and writes those folders through the desktop app, so for a session that starts while Garret is running, the file watcher lists the files written there under that session. `garret status` and `garret today` show the sessions seen. That is all there is: no prompts, tool calls, reads or token counts, and no way to tell a resumed old session. Edits you make in a connected folder while it is watched are listed as Cowork's too.

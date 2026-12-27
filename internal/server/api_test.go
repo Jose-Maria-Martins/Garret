@@ -106,6 +106,10 @@ func TestLooks(t *testing.T) {
 		{"/looks/delete:" + strings.Repeat("x", 200) + "?fine=1", page, 400},
 		{"/looks/" + id, page, 400},
 		{"/looks/" + id + "?fine=2", page, 400},
+		{"/looks/sign:toolu_1?fine=1", page, 400},
+		{"/looks/sign:" + strings.Repeat("a", 63) + "?fine=1", page, 400},
+		{"/looks/sign:" + strings.Repeat("A", 64) + "?fine=1", page, 400},
+		{"/looks/sign:" + strings.Repeat("a", 64) + "x?fine=1", page, 400},
 	} {
 		if got := look(x.path, x.origin); got != x.want {
 			t.Errorf("%s from %q = %d, want %d", x.path, x.origin, got, x.want)
@@ -131,6 +135,14 @@ func TestLooks(t *testing.T) {
 	}
 	if ids, _ := st.Looks(); len(ids) != 0 {
 		t.Errorf("after fine=0: %v", ids)
+	}
+	// The red signs of a skill or agent are marked by the fingerprint of its files.
+	sign := "sign:" + strings.Repeat("0f", 32)
+	if got := look("/looks/"+sign+"?fine=1", page); got != 204 {
+		t.Fatalf("a sign = %d", got)
+	}
+	if ids, _ := st.Looks(); len(ids) != 1 || ids[0] != sign {
+		t.Errorf("a sign stored as %v", ids)
 	}
 	s.Drain()
 }

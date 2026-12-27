@@ -47,6 +47,31 @@ CREATE TABLE IF NOT EXISTS looks (
   id TEXT PRIMARY KEY,
   at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS toolbox (
+  kind TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  place TEXT NOT NULL,
+  path TEXT NOT NULL,
+  project TEXT NOT NULL,
+  name TEXT NOT NULL,
+  descr TEXT NOT NULL,
+  only_you INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  effort TEXT NOT NULL,
+  tools TEXT,
+  files INTEGER NOT NULL,
+  scripts INTEGER NOT NULL,
+  newest INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL,
+  stamp TEXT NOT NULL,
+  partly INTEGER NOT NULL,
+  removed INTEGER NOT NULL,
+  signs TEXT NOT NULL,
+  first INTEGER NOT NULL,
+  changed INTEGER NOT NULL,
+  checked INTEGER NOT NULL,
+  PRIMARY KEY (kind, scope, place, path)
+);
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
 CREATE INDEX IF NOT EXISTS events_raw_agent ON events_raw(agent, id);
